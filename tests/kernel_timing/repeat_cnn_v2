@@ -1,0 +1,4 @@
+#!/bin/bash
+# Kernel durations of a v2 workload: the harness repeats every launch (FI_TIMING), see
+# test-apps/v2common/harness.h. Same output format as the generated repeat_<app>.
+FI_TIMING=6 exec /home/tommaso-lanzini/thesis/nvbit_release_x86_64/tools/nvbitfi/test-apps/cnn_v2/cnn_v2

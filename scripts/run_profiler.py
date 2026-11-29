@@ -39,7 +39,7 @@ def main():
 	 	print (app)
 	 	os.system("mkdir -p " + p.app_log_dir[app])
 	 	cf.set_env(app, True) # is profiler run
-	 	cmd = "cd " + p.script_dir[app] + ";./" + p.run_script + " " + p.apps[app][4] + "; mv " + p.inj_run_log + " " + p.app_log_dir[app] + p.nvbit_profile_log  + ";cd -;"
+	 	cmd = "cd " + p.script_dir[app] + ";./" + p.run_script + " " + p.apps[app][4] + "; mv " + p.inj_run_log + " " + p.app_log_dir[app] + p.nvbit_profile_log  + "; mv -f nvbitfi-pcprofile.txt " + p.app_log_dir[app] + " 2>/dev/null; cd -;" # per-PC profile: v2 site-stratified lists
 	 	print ("-" + cmd + "-")
 	 	os.system(cmd)
 

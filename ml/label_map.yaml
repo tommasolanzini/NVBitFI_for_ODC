@@ -65,7 +65,7 @@ opcode_classes:
     other: [IMNMX, IMUL, ISCADD, IABS, POPC, FLO, BREV, BMSK, SGXT, IDP, LOP, SHL, SHR, IMAD32I, LOP32I, IADD32I]
   move:       # data movement and conversion, no arithmetic: register moves, special registers, byte permute, shuffles, conversions
     seen:  [MOV, MOVM, PRMT, S2R, CS2R]
-    other: [MOV32I, SEL, SHFL, VOTE, F2I, I2F, F2F, I2I, F2FP, FRND, P2R]
+    other: [MOV32I, SEL, SHFL, VOTE, F2I, I2F, F2F, I2I, F2FP, FRND, P2R, I2FP, F2IP]
   ld_data:    # loads of data from global or shared memory (LSU, through L1/L2)
     seen:  [LDG, LDS]
     other: [LD, LDL, LDSM, ATOMG, ATOMS, ATOM]

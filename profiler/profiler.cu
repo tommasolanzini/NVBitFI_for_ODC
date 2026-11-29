@@ -41,6 +41,20 @@ int verbose = 0;
 std::string line_buffer; 
 bool enable_instrumentation = false;
 
+// Per-PC profile (T5, site-stratified selection): dynamic injectable instances of every
+// static site of a kernel function, per launch, in nvbitfi-pcprofile.txt:
+//   NVBit-pcprofile; index: <launch>; kernel_name: <k>; sites: <pc hex>:<opcode>:<flags hex>:<group>:G<gpr>P<pr>U<ur>Q<up>:<count>, ...
+// (G/P/U/Q: number of destinations of each register class)
+// A site is an instruction of the kernel function itself (not of a related device
+// function) with at least one eligibility flag. Same warp-level counting as the groups:
+// predicate-true lanes, uniform instructions once per warp.
+#define MAX_PC_SITES (1 << 18)
+__managed__ uint64_t pc_counts[MAX_PC_SITES];
+struct PcSite { int offset, opcode, group, flags, gpr, pr, ur, up; }; // destinations per register class
+std::map<CUfunction, std::pair<int, std::vector<PcSite>>> func_sites; // first site id, sites
+int next_site = 0;
+std::ofstream pcout;
+
 std::string get_profiled_details(std::string kname) {
 #ifdef SKIP_PROFILED_KERNELS
 	std::ifstream  infile;
@@ -108,6 +122,10 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
 					nvbit_get_func_name(ctx, f), instrs.size());
 		}
 
+		const bool is_kernel = (f == func);
+		std::pair<int, std::vector<PcSite>> &fs = func_sites[f];
+		fs.first = next_site;
+
 		/* We iterate on the vector of instruction */
 		for (auto i : instrs) {
 			/* opcode, exclusive group, destination registers and eligibility
@@ -122,10 +140,18 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
 
 			nvbit_insert_call(i, "count_instrs", IPOINT_BEFORE);
 			nvbit_add_call_arg_const_val64(i, (uint64_t)counters);
+			nvbit_add_call_arg_const_val64(i, (uint64_t)pc_counts);
 			nvbit_add_call_arg_const_val32(i, si.opcode);
 			nvbit_add_call_arg_const_val32(i, si.group);
 			nvbit_add_call_arg_const_val32(i, si.flags);
 			nvbit_add_call_arg_guard_pred_val(i); //pass predicate value 
+			int site = -1;
+			if (is_kernel && (si.flags & (FLAG_ELIG_OWN | FLAG_ELIG_GPPR | FLAG_ELIG_GP | FLAG_ELIG_ADDR | FLAG_ELIG_ADDR_STORE))) {
+				assert(next_site < MAX_PC_SITES);
+				site = next_site++;
+				fs.second.push_back(PcSite{(int)i->getOffset(), si.opcode, si.group, (int)si.flags, si.dests.num_gpr, si.dests.num_pr(), si.dests.num_ur, si.dests.num_up()});
+			}
+			nvbit_add_call_arg_const_val32(i, site);
 		}
 	}
 }
@@ -156,6 +182,11 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid, cons
 			instrument_function_if_needed(ctx, func);
 
 			init_counters();
+			{
+				auto it = func_sites.find(func);
+				if (it != func_sites.end())
+					for (size_t k = 0; k < it->second.second.size(); k++) pc_counts[it->second.first + k] = 0;
+			}
 			open_output_file(injOutputFilename);
 
 			// This is an approximation that provides >10x speedup. Here we assume that all the dynamic kernels will behave similarly.
@@ -190,6 +221,20 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid, cons
 			}
 			fout << "\n";
 			fout.flush();
+			if (enable_instrumentation) {
+				if (!pcout.is_open()) pcout.open("nvbitfi-pcprofile.txt", std::ofstream::out);
+				pcout << "NVBit-pcprofile; index: " << kernel_id - 1 << "; kernel_name: " << kname << "; sites:";
+				auto it = func_sites.find(func);
+				if (it != func_sites.end()) {
+					for (size_t k = 0; k < it->second.second.size(); k++) {
+						const PcSite &ps = it->second.second[k];
+						const uint64_t c = pc_counts[it->second.first + k];
+						if (c) pcout << " " << std::hex << ps.offset << std::dec << ":" << instTypeNames[ps.opcode] << ":" << std::hex << ps.flags << std::dec << ":" << instGrouptNames[ps.group] << ":G" << ps.gpr << "P" << ps.pr << "U" << ps.ur << "Q" << ps.up << ":" << c << ",";
+					}
+				}
+				pcout << "\n";
+				pcout.flush();
+			}
 			pthread_mutex_unlock(&mutex);
 		}
 	}

@@ -310,6 +310,12 @@ apps = {
 		],
 }
 
+# v2 workloads (docs/workloads-v2-design.md): harness in test-apps/v2common. Runs use the
+# site-stratified lists of scripts/v2_lists.py; the expected runtime sets the timeout (x10).
+V2_APPS = ["gemm_smem", "gemm_tc", "cnn_v2", "attention", "spmv", "stencil2d", "reduce"]
+for _a in V2_APPS:
+	apps[_a] = [NVBITFI_HOME + '/test-apps/' + _a, _a, NVBITFI_HOME + '/test-apps/' + _a + '/', 2, ""]
+
 # Groups to inject per app (default: every group in inst_value_igid_bfm_map)
 app_igids = {
 	'gemm': [G_GP, G_PR, G_TC, G_UNIFORM, G_FP32, G_LD], # no SFU instructions

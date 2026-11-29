@@ -28,6 +28,7 @@
 import os, sys, re, string, operator, math, datetime, time, signal, subprocess, shutil, glob, json, importlib.util
 import params as p
 import common_functions as cf 
+import coredump # lightweight GPU coredump of crashing runs (NVBITFI_COREDUMP=1)
 
 ###############################################################################
 # Basic functions and parameters
@@ -124,6 +125,9 @@ def create_p_file(p_filename, igid, bfm, kname, kcount, iid, opid, bid):
 		outf.write(bfm + "\n" + kname + "\n" + kcount + "\n" + iid + "\n" + opid + "\n" + bid)
 	else:
 		outf.write(igid + "\n" + bfm + "\n" + kname + "\n" + kcount + "\n" + iid + "\n" + opid + "\n" + bid)
+		site = os.environ.get("NVBITFI_SITE")
+		if site: # v2: instID indexes the instances of this PC (injector: targetPc)
+			outf.write("\n" + str(json.loads(site)["target_pc"]))
 	outf.close()
 
 ###############################################################################
@@ -362,6 +366,22 @@ def get_signature(app):
 		return None
 	return json.loads(res.stdout)
 
+# Lightweight GPU coredump of the run (scripts/coredump.py), when NVBITFI_COREDUMP=1
+class coredump_env:
+	def __init__(self, run_dir):
+		self.vars = coredump.env(run_dir) if os.environ.get("NVBITFI_COREDUMP") == "1" else {}
+
+	def __enter__(self):
+		self.old = {k: os.environ.get(k) for k in self.vars}
+		os.environ.update(self.vars)
+
+	def __exit__(self, *exc):
+		for k, v in self.old.items():
+			if v is None:
+				os.environ.pop(k, None)
+			else:
+				os.environ[k] = v
+
 ###############################################################################
 # Run the actual injection run 
 ###############################################################################
@@ -382,7 +402,7 @@ def run_one_injection_job(inj_mode, igid, bfm, app, kname, kcount, iid, opid, bi
 	if p.verbose: start_main = datetime.datetime.now() # current time
 	cmd = p.script_dir[app] + "/" + p.run_script + " " + p.apps[app][4]
 	if p.verbose: print (cmd)
-	with cf.RunTmp(): # NVBit temporary files removed also after a crash or a timeout
+	with cf.RunTmp(), coredump_env(new_directory): # NVBit temporary files removed also after a crash or a timeout
 		pr = subprocess.Popen(cmd, shell=True, executable='/bin/bash', preexec_fn=os.setsid) # run the injection job
 		[timeout_flag, retcode] = is_timeout(app, pr)
 	if p.verbose: print ("App runtime: " + str(get_seconds(datetime.datetime.now() - start_main)))
@@ -419,7 +439,13 @@ def run_one_injection_job(inj_mode, igid, bfm, app, kname, kcount, iid, opid, bi
 		[value_str, pc, inst_type, tid, injBID] = get_inj_info()
 		ret_cat = classify_injection(app, igid, kname, kcount, iid, opid, bid, retcode, dmesg_delta)
 	
+	if os.environ.get("NVBITFI_SITE"): # v2 site-stratified selection: stratum, target PC, sampling weight
+		inj_log_record["site"] = json.loads(os.environ["NVBITFI_SITE"])
+		inj_log_record["sampling_weight"] = inj_log_record["site"]["sampling_weight"]
+		inj_log_record["pc_instances"] = int(log.get("pcInstances", -1))
 	inj_log_record["signature"] = get_signature(app)
+	if os.environ.get("NVBITFI_COREDUMP") == "1":
+		inj_log_record["coredump"] = coredump.collect(new_directory)
 	inj_log_record["suspended_s"] = round(cf.suspended_seconds() - suspended_before, 3)
 
 	os.chdir(cwd) # return to the main dir

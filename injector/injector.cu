@@ -121,6 +121,8 @@ void reset_inj_info() {
 	inj_info.kernelCount = -1;
 	inj_info.groupID = 0;
 	inj_info.instID = 0;
+	inj_info.targetPc = -1;
+	inj_info.pcInstances = 0;
 	inj_info.opIDSeed = 0;
 	inj_info.bitIDSeed = 0;
 	inj_info.bitFlipModel = 0;
@@ -157,6 +159,8 @@ void write_inj_record(long long groupInstrs) {
 	}
 	// injectable instances of the selected group in this kernel (must match the profile)
 	if (groupInstrs >= 0) fout << "groupInstrs: " << groupInstrs << std::endl;
+	// instances of the target PC (site-stratified selection): must match the per-PC profile
+	if (groupInstrs >= 0 && inj_info.targetPc >= 0) fout << "pcInstances: " << inj_info.pcInstances << std::endl;
 
 	const int state = shadow ? shadow->state : SHADOW_NONE;
 	if (state >= SHADOW_SELECTED) {
@@ -199,6 +203,7 @@ void print_inj_info() {
 	fout << "instID=" << inj_info.instID << std::endl;
 	fout << "opIDSeed=" << inj_info.opIDSeed << std::endl;
 	fout << "bitIDSeed=" << inj_info.bitIDSeed << std::endl;
+	fout << "targetPc=" << inj_info.targetPc << std::endl;
 }
 
 // Parse error injection site info from a file. This should be done on host side.
@@ -235,6 +240,10 @@ void parse_params(std::string filename) {
 
 			ifs >> inj_info.bitIDSeed; // bit location seed (float, 0-1)
 			assert(inj_info.bitIDSeed >= 0 && inj_info.bitIDSeed < 1.01); // ensure that the value is in the expected range
+
+			// optional 8th line: target PC of the site-stratified selection (v2 lists)
+			int pc;
+			if (ifs >> pc) inj_info.targetPc = pc;
 		} else {
 			printf(" File %s does not exist!", filename.c_str());
 			printf(" This file should contain enough information about the fault site to perform an error injection run: ");
@@ -352,6 +361,7 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
 		if (!already_instrumented.insert(f).second) {
 			continue;
 		}
+		const bool is_kernel = (f == func); // only its PCs are sites of the stratified selection
 
 		std::string kname = removeSpaces(nvbit_get_func_name(ctx,f));
 		assert(fout.good()); // ensure that the log file is good.
@@ -392,6 +402,7 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
 			nvbit_add_call_arg_const_val32(i, si.group); // instruction group info
 			nvbit_add_call_arg_const_val32(i, si.flags); // eligibility flags
 			nvbit_add_call_arg_guard_pred_val(i); // predicate value
+			nvbit_add_call_arg_const_val32(i, is_kernel ? (int)i->getOffset() : -1); // site key (T5)
 
 			if (inj_info.groupID == G_ADDR || inj_info.groupID == G_ADDR_STORE) {
 				/* BEFORE: corrupt one register of the address. AFTER: restore it */
@@ -489,7 +500,13 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
 			if (verbose) printf("setting areParamsReady=%d, inj_info.kernelCount=%d, kernel_id=%d\n", inj_info.areParamsReady, inj_info.kernelCount, kernel_id);
 			cudaDeviceSynchronize();
 
-			nvbit_enable_instrumented(ctx, func, inj_info.areParamsReady); // should we run the un-instrumented code?
+			// The target function runs instrumented at every launch, not only at the target one:
+			// NVBit 1.8 does not switch a function back to its instrumented code once it was
+			// launched with instrumentation disabled, so a second launch of the same kernel
+			// counted 0 instances (v2 workloads, 2026-11-25). The device code counts and injects
+			// only while areParamsReady, i.e. in the target launch.
+			const bool is_target_func = removeSpaces(nvbit_get_func_name(ctx, func)) == std::string(inj_info.kernelName);
+			nvbit_enable_instrumented(ctx, func, inj_info.areParamsReady || is_target_func); // should we run the un-instrumented code?
 			cudaDeviceSynchronize();
 		}  else {
 			if (verbose) printf("is_exit\n");

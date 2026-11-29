@@ -192,7 +192,7 @@ def run_target(a, base, t, out_name):
 	dmesg_before = roi.cmdline("dmesg")
 	cwd = os.getcwd()
 	os.chdir(run_dir)
-	with cf.RunTmp(): # NVBit temporary files removed also after a crash or a timeout
+	with cf.RunTmp(), roi.coredump_env(run_dir): # NVBit temporary files removed also after a crash or a timeout
 		pr = run_workload(a.app, run_dir)
 		timeout_flag, retcode = roi.is_timeout(a.app, pr)
 	dmesg_delta = roi.get_dmesg_delta(dmesg_before, roi.cmdline("dmesg")).replace("\n", "; ").replace(":", "-")
@@ -207,6 +207,7 @@ def run_target(a, base, t, out_name):
 		"exit_code": retcode, "xids": roi.get_xids(dmesg_delta), "dmesg": dmesg_delta,
 		"cuda_error": roi.get_cuda_error(open(p.inj_run_log).read() if os.path.isfile(p.inj_run_log) else "") or roi.get_cuda_error(open(p.stdout_file).read() if os.path.isfile(p.stdout_file) else ""),
 		"signature": roi.get_signature(a.app),
+		"coredump": roi.coredump.collect(run_dir) if os.environ.get("NVBITFI_COREDUMP") == "1" else None,
 		"suspended_s": round(cf.suspended_seconds() - suspended_before, 3),
 		"runtime_s": (datetime.datetime.now() - start).total_seconds()})
 	rec["masked_subclass"] = mp.masked_subclass(rec) if cat in (p.MASKED_OTHER,) else None
@@ -225,7 +226,9 @@ def cmd_run(a, base):
 	done = set()
 	if os.path.isfile(base + "/" + out):
 		done = {json.loads(line)["icount"] for line in open(base + "/" + out)}
-	for line in open(list_path(base, a.mode)):
+	for i, line in enumerate(open(list_path(base, a.mode))):
+		if a.limit is not None and i >= a.limit:
+			break # only the first entries of the list (the draws are i.i.d., a prefix is a sample)
 		t = json.loads(line)
 		if t["icount"] not in done:
 			stop_at = os.environ.get("NVBITFI_STOP_AT") # deadline, as in run_injections.py
@@ -268,6 +271,7 @@ def main():
 	ap.add_argument("--mode", choices=["a", "b", "s", "u"])
 	ap.add_argument("-n", type=int, default=100)
 	ap.add_argument("--seed", type=int, default=1)
+	ap.add_argument("--limit", type=int, help="run: only the first N targets of the list")
 	ap.add_argument("--mcu", choices=[mp.MCU_ADJ_BITS, mp.MCU_ADJ_WORDS])
 	ap.add_argument("--k", type=int, help="multi-cell size")
 	ap.add_argument("--step", type=int, help="adj_words: bytes between the words")

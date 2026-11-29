@@ -127,7 +127,7 @@ __inline__ __device__ void record_injection(volatile inj_shadow_t *rec, int regT
 // BEFORE: count and select
 // ---------------------------------------------------------------------------
 extern "C" __device__ __noinline__ void inject_select(uint64_t piinfo, uint64_t pshadow, uint64_t pcounters,
-		int offset, int opcode, int grp, int flags, int predicate) {
+		int offset, int opcode, int grp, int flags, int predicate, int site) {
 	inj_info_t* inj_info = (inj_info_t*)piinfo;
 	uint64_t *counters = (uint64_t *)pcounters;
 
@@ -155,12 +155,21 @@ extern "C" __device__ __noinline__ void inject_select(uint64_t piinfo, uint64_t 
 
 	// warp-aggregated counting: the leader reserves n indices, every thread
 	// takes base + its rank among the predicate-true lanes
-	unsigned long long base = 0;
-	if (lane == leader) base = atomicAdd((unsigned long long *)&counters[ctr], n);
+	// Site-stratified selection (T5): a second index over the instances of the target PC
+	// only; the group counter is kept, so groupInstrs still matches the profile.
+	const bool atPc = inj_info->targetPc >= 0 && site == inj_info->targetPc; // same for the whole warp
+	unsigned long long base = 0, pbase = 0;
+	if (lane == leader) {
+		base = atomicAdd((unsigned long long *)&counters[ctr], n);
+		if (atPc) pbase = atomicAdd((unsigned long long *)&inj_info->pcInstances, n);
+	}
 	base = __shfl_sync(pred_mask, base, leader);
+	pbase = __shfl_sync(pred_mask, pbase, leader);
 
 	if (uniform && lane != leader) return; // a uniform instruction is one instance per warp
-	const unsigned long long myIdx = base + (uniform ? 0 : __popc(pred_mask & ((1u << lane) - 1)));
+	const unsigned long long rank = uniform ? 0 : __popc(pred_mask & ((1u << lane) - 1));
+	if (inj_info->targetPc >= 0 && !atPc) return;
+	const unsigned long long myIdx = (inj_info->targetPc >= 0 ? pbase : base) + rank;
 
 	if (myIdx == inj_info->instID) {
 		volatile inj_shadow_t *rec = (volatile inj_shadow_t *)pshadow;

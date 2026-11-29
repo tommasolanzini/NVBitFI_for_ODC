@@ -134,8 +134,13 @@ def run_multiple_injections_igid(app, inj_mode, igid, where_to_run):
 		done = get_done_jobs(app, inj_mode, igid, bfm)
 		inj_list_filenmae = p.app_log_dir[app] + "/injection-list/mode" + inj_mode + "-igid" + str(igid) + ".bfm" + str(bfm) + "." + str(p.NUM_INJECTIONS) + ".txt"
 		inf = open(inj_list_filenmae, "r")
+		# v2 site-stratified lists (v2_lists.py): one JSON line per run with the target PC
+		# and the sampling weight, passed to run_one_injection.py in NVBITFI_SITE
+		sites = [l.strip() for l in open(inj_list_filenmae + ".sites.jsonl")] if os.path.isfile(inj_list_filenmae + ".sites.jsonl") else None
 		for line in inf: # for each injection site 
 			total_jobs += 1
+			if sites is not None:
+				os.environ["NVBITFI_SITE"] = sites[total_jobs - 1]
 			if total_jobs > p.THRESHOLD_JOBS: 
 				break; # no need to run more jobs
 			if total_jobs in done:

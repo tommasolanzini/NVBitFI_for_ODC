@@ -33,6 +33,9 @@ typedef struct {
 	uint32_t bitFlipModel; // bit-flip model (BitFlipModel in arch.h)
 	int mcuK; // size of a multi-cell model, otherwise 1
 	float bitIDSeed; // bit selection seed (0-1)
+	int targetPc;    // >= 0: site-stratified selection (T5), instID indexes the instances of this
+	                 // PC of the kernel function only; -1: instID indexes the whole group
+	unsigned long long pcInstances; // instances of targetPc counted in the target launch
 
 	// Selection (written by the BEFORE call of the selected dynamic instance)
 	bool selected;       // the selected instance has been reached

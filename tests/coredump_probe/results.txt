@@ -1,0 +1,47 @@
+# NOTE (2026-11-29): output of the first version of run.sh, whose LD_PRELOAD path did not
+# resolve: the "profiler" runs below ran WITHOUT NVBit. With NVBit loaded the driver disables
+# the coredump (ml/reports/pilot-v2-2026-11-27.md, P7). Run run.sh again to regenerate.
+== none oob: exit 134, core: out-none-oob/core.578496 11187832 bytes
+Opening GPU coredump: out-none-oob/core.578496
+[Current focus set to CUDA kernel 0, grid 1, block (0,0,0), thread (37,0,0), device 0, sm 0, warp 1, lane 5]
+
+CUDA Exception: Warp Invalid Address Space
+The exception was triggered at PC 0x7f13e37675d0  fault(float*, int)  (crash.cu:12)
+#0  0x00007f13e37675e0 in fault<<<(2,1,1),(64,1,1)>>> () at /home/tommaso-lanzini/thesis/nvbit_release_x86_64/tools/nvbitfi/tests/coredump_probe/crash.cu:12
+12			if (mode == 0) p[1 << 28] = 1.f; // far out of the allocation: MMU fault
+  Kernel Parent Dev Grid Status   SMs Mask GridDim BlockDim Invocation 
+*      0      -   0    1 Active 0x00000001 (2,1,1) (64,1,1) fault()    
+=> 0x7f13e37675e0 <_Z5faultPfi+224>:	@!P0 EXIT
+== none misaligned: exit 134, core: out-none-misaligned/core.578569 11187832 bytes
+Opening GPU coredump: out-none-misaligned/core.578569
+[Current focus set to CUDA kernel 0, grid 1, block (0,0,0), thread (37,0,0), device 0, sm 0, warp 1, lane 5]
+
+CUDA Exception: Warp Misaligned Address
+The exception was triggered at PC 0x7e0187767610  fault(float*, int)  (crash.cu:13)
+#0  fault<<<(2,1,1),(64,1,1)>>> () at /home/tommaso-lanzini/thesis/nvbit_release_x86_64/tools/nvbitfi/tests/coredump_probe/crash.cu:15
+15	}
+  Kernel Parent Dev Grid Status   SMs Mask GridDim BlockDim Invocation 
+*      0      -   0    1 Active 0x00000001 (2,1,1) (64,1,1) fault()    
+=> 0x7e0187767620 <_Z5faultPfi+288>:	EXIT
+== profiler oob: exit 134, core: out-profiler-oob/core.578638 11187832 bytes
+Opening GPU coredump: out-profiler-oob/core.578638
+[Current focus set to CUDA kernel 0, grid 1, block (0,0,0), thread (37,0,0), device 0, sm 0, warp 1, lane 5]
+
+CUDA Exception: Warp Illegal Address
+The exception was triggered at PC 0x76175f7675d0  fault(float*, int)  (crash.cu:12)
+#0  0x000076175f7675e0 in fault<<<(2,1,1),(64,1,1)>>> () at /home/tommaso-lanzini/thesis/nvbit_release_x86_64/tools/nvbitfi/tests/coredump_probe/crash.cu:12
+12			if (mode == 0) p[1 << 28] = 1.f; // far out of the allocation: MMU fault
+  Kernel Parent Dev Grid Status   SMs Mask GridDim BlockDim Invocation 
+*      0      -   0    1 Active 0x00000001 (2,1,1) (64,1,1) fault()    
+=> 0x76175f7675e0 <_Z5faultPfi+224>:	@!P0 EXIT
+== profiler misaligned: exit 134, core: out-profiler-misaligned/core.578708 11187832 bytes
+Opening GPU coredump: out-profiler-misaligned/core.578708
+[Current focus set to CUDA kernel 0, grid 1, block (0,0,0), thread (37,0,0), device 0, sm 0, warp 1, lane 5]
+
+CUDA Exception: Warp Misaligned Address
+The exception was triggered at PC 0x79b92f767610  fault(float*, int)  (crash.cu:13)
+#0  fault<<<(2,1,1),(64,1,1)>>> () at /home/tommaso-lanzini/thesis/nvbit_release_x86_64/tools/nvbitfi/tests/coredump_probe/crash.cu:15
+15	}
+  Kernel Parent Dev Grid Status   SMs Mask GridDim BlockDim Invocation 
+*      0      -   0    1 Active 0x00000001 (2,1,1) (64,1,1) fault()    
+=> 0x79b92f767620 <_Z5faultPfi+288>:	EXIT

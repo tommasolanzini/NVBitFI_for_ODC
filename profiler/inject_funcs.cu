@@ -29,7 +29,9 @@
 // One leader thread per warp performs the atomics (warp-aggregated).
 // Regular instructions count one per thread whose guard predicate is true;
 // uniform-datapath instructions execute once per warp and count 1.
-extern "C" __device__ __noinline__ void count_instrs(uint64_t pcounters, int opcode, int grp, int flags, int predicate) {
+// site >= 0: index of the static site (an injectable instruction of the kernel function
+// itself) in psites (64-bit arguments first: NVBit truncated one after many 32-bit ones), for the per-PC profile of the site-stratified selection (T5)
+extern "C" __device__ __noinline__ void count_instrs(uint64_t pcounters, uint64_t psites, int opcode, int grp, int flags, int predicate, int site) {
 	uint64_t *counters = (uint64_t*)pcounters;
 
 	const unsigned active_mask = __activemask();
@@ -42,6 +44,8 @@ extern "C" __device__ __noinline__ void count_instrs(uint64_t pcounters, int opc
 	const unsigned long long n = (flags & FLAG_UNIFORM) ? 1ULL : (unsigned long long)__popc(predicate_mask);
 
 	atomicAdd((unsigned long long *)&counters[opcode], n);
+	if (site >= 0)
+		atomicAdd((unsigned long long *)&((uint64_t *)psites)[site], n);
 	if (flags & FLAG_ELIG_OWN)
 		atomicAdd((unsigned long long *)&counters[NUM_OPCODE_COUNTERS+grp], n);
 	if (flags & FLAG_ELIG_GPPR)
