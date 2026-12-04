@@ -154,7 +154,7 @@ def draw(pool, y, cnts, w, rng):
 		if c == 0:
 			continue
 		p = np.where(pool & (y == i))[0]
-		pr = w[p] / w[p].sum() if w is not None else None
+		pr = w[p] / w[p].sum() if w is not None and w[p].sum() > 0 else None # all-zero weights (dead sites only): uniform
 		idx.append(rng.choice(p, c, replace=True, p=pr))
 	return np.concatenate(idx)
 

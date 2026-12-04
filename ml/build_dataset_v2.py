@@ -18,6 +18,16 @@
 #   fw_     workload one-hot
 #   meta_   metadata; NEVER an input. meta_sampling_weight: weight of the site-stratified
 #           draw (v2_lists.py); meta_liveness_weight: bit x time weight of registers
+#   meta_ss_ site as stratum (final analysis, 2026-12-03): the pilot / full campaign draw sites
+#           uniformly, the top-up (scripts/run_v2_topup.py, root logs/topup-v2-*) takes the top
+#           sites to >= 20 runs; the combined data are weighted with the site as stratum, per
+#           (workload, register stratum), over the valid runs m_p of site p in ALL the roots:
+#             meta_ss_weight      = (n_p / N) / (m_p / M)   per-instance weight
+#             meta_ss_live_weight = (W_p / W) / (m_p / M)   bit x time weight (W_p: live bit x
+#                                   time of the site, as run_v2_topup.site_weights; addr: n_p)
+#           both normalised to mean 1 over the valid runs of the stratum; meta_site_W, meta_site_n,
+#           meta_site_runs (m_p), meta_stratum_W (W, all the sites, sampled or not), meta_stratum_n
+#           (N). Memory runs: 1. meta_draw_weight: the weight of the campaign's own draw.
 # Forbidden as input, as v1: the injection record, location check, Masked subclasses,
 # liveness and sampling weights, suspended_s, seeds, hashes, runtime.
 
@@ -255,14 +265,57 @@ def buffer_role(alloc, idx, offset):
 
 
 def campaign_of(root):
-	return "pilot-v2" if os.path.basename(root).startswith("pilot-v2") else "full-v2"
+	b = os.path.basename(root)
+	return "pilot-v2" if b.startswith("pilot-v2") else "topup-v2" if b.startswith("topup-v2") else "full-v2"
 
 
 def all_runs(roots):
 	for root in roots:
 		for r, rd, inj, cell in run_dirs(root):
 			# one cell name for the pilot and the full campaign (v2full-reg-x -> v2reg-x)
-			yield root, r, rd, inj, cell.replace("v2full-reg-", "v2reg-").replace("v2full-mem-", "v2mem-")
+			yield root, r, rd, inj, cell.replace("v2full-reg-", "v2reg-").replace("v2full-mem-", "v2mem-").replace("v2topup-reg-", "v2reg-")
+
+
+SS_COLS = ["meta_draw_weight", "meta_ss_weight", "meta_ss_live_weight", "meta_site_W", "meta_site_n", "meta_site_runs", "meta_stratum_W", "meta_stratum_n"]
+
+
+def site_stratum_weights(df):
+	"""meta_ss_* columns (header): site as stratum over the valid runs of all the roots."""
+	import run_v2_topup as TU
+	import v2_lists
+	df["meta_draw_weight"] = df.meta_sampling_weight
+	for c in SS_COLS[1:]:
+		df[c] = np.nan
+	mem = df.meta_injector == "mem"
+	df.loc[mem, ["meta_ss_weight", "meta_ss_live_weight"]] = 1.0
+	reg = df[~mem & (df.meta_stratum != "")]
+	for (app, st), g in reg.groupby(["meta_app", "meta_stratum"]):
+		prof = v2_lists.read_pcprofile("%s/profiles/pc-%s.txt" % (PILOT, app))
+		table = lr.site_table(lr.load("%s/liveness/%s/liveness.jsonl" % (PILOT, app)))
+		W = TU.site_weights(prof, table, st)
+		N, Wtot = sum(e["n_p"] for e in W.values()), sum(e["W"] for e in W.values())
+		keys = list(zip(g.meta_site_kernel, g.meta_site_pc.astype(int)))
+		missing = {k for k in keys if k not in W}
+		assert not missing, (app, st, list(missing)[:3])
+		valid = g.meta_valid.to_numpy() == 1
+		m = pd.Series([k for k, v in zip(keys, valid) if v]).value_counts().to_dict()
+		M = sum(m.values())
+		n_p = np.array([W[k]["n_p"] for k in keys], float)
+		W_p = np.array([W[k]["W"] for k in keys], float)
+		m_p = np.array([m.get(k, 0) for k in keys], float)
+		with np.errstate(divide="ignore", invalid="ignore"):
+			sw = np.where(m_p > 0, (n_p / N) / (m_p / M), np.nan)
+			lw = np.where(m_p > 0, (W_p / Wtot) / (m_p / M), np.nan) if Wtot > 0 else sw
+		sw = sw / np.nanmean(sw[valid])
+		lw = lw / np.nanmean(lw[valid]) if np.nansum(lw[valid]) > 0 else lw
+		df.loc[g.index, "meta_ss_weight"] = sw
+		df.loc[g.index, "meta_ss_live_weight"] = lw
+		df.loc[g.index, "meta_site_W"] = W_p
+		df.loc[g.index, "meta_site_n"] = n_p
+		df.loc[g.index, "meta_site_runs"] = m_p
+		df.loc[g.index, "meta_stratum_W"] = Wtot
+		df.loc[g.index, "meta_stratum_n"] = N
+	return df
 
 
 def main():
@@ -297,6 +350,7 @@ def main():
 			"meta_injector": inj, "meta_group": row["group"], "meta_igid": r.get("igid", ""), "meta_reg_class": row["reg_class"],
 			"meta_mem_mode": row["mem_mode"], "meta_buffer": r.get("buffer", ""), "meta_buffer_role": role, "meta_canary": canary,
 			"meta_offset": r.get("offset"), "meta_stratum": (r.get("site") or {}).get("stratum", ""),
+			"meta_site_kernel": (r.get("site") or {}).get("kernel", ""), "meta_site_pc": (r.get("site") or {}).get("target_pc", -1),
 			"meta_stratum_instances": (r.get("site") or {}).get("stratum_instances", np.nan),
 			"meta_sampling_weight": r.get("sampling_weight", 1.0), "meta_liveness_weight": live_weight(root, app, r) if inj == "reg" else 1.0,
 			"meta_outcome_class_for_rates": oc, "meta_valid": row["valid_for_rates"], "meta_site": site,
@@ -314,9 +368,9 @@ def main():
 		d.update(sig_features(sig))
 		d["_visible"] = 1
 		rows.append(d)
-	df = pd.DataFrame(rows)
-	allruns = df[["meta_run_id", "meta_app", "meta_injector", "meta_group", "meta_stratum", "meta_stratum_instances", "meta_site", "meta_outcome_class_for_rates",
-		"meta_valid", "meta_sampling_weight", "meta_liveness_weight", "label"]]
+	df = site_stratum_weights(pd.DataFrame(rows))
+	allruns = df[["meta_run_id", "meta_campaign", "meta_app", "meta_injector", "meta_group", "meta_stratum", "meta_stratum_instances", "meta_site", "meta_outcome_class_for_rates",
+		"meta_valid", "meta_sampling_weight", "meta_liveness_weight", "label"] + SS_COLS]
 	os.makedirs(os.path.dirname(dest), exist_ok=True)
 	allruns.to_parquet(dest.replace(".parquet", "_allruns.parquet"), index=False)
 	df = df[df["_visible"] == 1].drop(columns="_visible").reset_index(drop=True)

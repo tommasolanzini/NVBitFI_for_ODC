@@ -23,6 +23,11 @@
 #       GPR split by unit: instances of each GPR stratum x mean liveness weight per instance
 #       addr share: instances of the addr stratum / (addr + gp group instances)
 #       P(outcome | class): rates weighted by the sampling weight (per-instance rates)
+#   QV2_WEIGHTS=site (final analysis, 2026-12-03, pilot + full + top-up): the site is the
+#     stratum (ml/build_dataset_v2.py meta_ss_*): sw = meta_ss_weight (per instance), lw =
+#     meta_ss_live_weight (bit x time of the site / runs of the site; memory rows: 1); the GPR
+#     split by unit is the live bit x time of each stratum, all its sites (meta_stratum_W),
+#     instead of instances x mean sampled liveness; P(outcome | class) weighted by sw.
 
 import datetime, glob, json, multiprocessing as mp, os, sys
 import numpy as np
@@ -41,6 +46,7 @@ STAGE1 = os.environ.get("STAGE1_V2", os.path.join(HERE, "data/stage1_v2.parquet"
 APPS = ["gemm_smem", "gemm_tc", "cnn_v2", "attention", "spmv", "stencil2d", "reduce"]
 GPR_CLASSES = ["fp32", "fp64", "fp16", "tc", "sfu", "int", "move", "ld_data", "ld_const"]
 MAX_WARPS = 48
+SITE_W = os.environ.get("QV2_WEIGHTS", "") == "site"
 
 
 def short(k):
@@ -75,9 +81,12 @@ def physical_v2(root, allruns):
 		# instances per stratum: N of the stratum, from the list (same for every run of the cell)
 		inst = reg.groupby("meta_stratum").meta_stratum_instances.first()
 		gp = reg[reg.meta_stratum.isin(GPR_CLASSES)].copy()
-		gp["wl"] = gp.meta_sampling_weight * gp.meta_liveness_weight
-		gp = gp.dropna(subset=["wl"])
-		share = {c: float(inst[c] * x.wl.sum() / x.meta_sampling_weight.sum()) for c, x in gp.groupby("meta_stratum")}
+		if SITE_W:
+			share = {c: float(x.meta_stratum_W.iloc[0]) for c, x in gp.groupby("meta_stratum")}
+		else:
+			gp["wl"] = gp.meta_sampling_weight * gp.meta_liveness_weight
+			gp = gp.dropna(subset=["wl"])
+			share = {c: float(inst[c] * x.wl.sum() / x.meta_sampling_weight.sum()) for c, x in gp.groupby("meta_stratum")}
 		tot = sum(share.values())
 		share = {c: v / tot for c, v in share.items()} if tot else {}
 		# addresses: dynamic address uses (group addr) against GPR writes (group gp), harness
@@ -93,7 +102,7 @@ def physical_v2(root, allruns):
 		wt.update({"pr": e["PR"], "ur": e["UR"], "up": e["UP"], "mem_global": e["global"], "mem_shared": e["shared"]})
 		po = {}
 		for c, x in g.groupby("label"):
-			sw = x.meta_sampling_weight.to_numpy()
+			sw = (x.meta_ss_weight if SITE_W else x.meta_sampling_weight).to_numpy().astype(float)
 			po[c] = {"sdc": float((sw * (x.meta_outcome_class_for_rates == "sdc")).sum() / sw.sum()),
 				"crash": float((sw * x.meta_outcome_class_for_rates.isin(["crash", "timeout"])).sum() / sw.sum()), "n": int(len(x))}
 		out[app] = {"exposure": e, "gpr_split": share, "f_addr": f_addr, "weight": wt, "p_outcome": po}
@@ -103,7 +112,7 @@ def physical_v2(root, allruns):
 def load(variant, root):
 	o = pd.read_parquet(os.path.join(Q.REPORTS, "oof_v2%s_%s.parquet" % (Q2.TAG, variant)))
 	o["lw"] = o.meta_sampling_weight * o.meta_liveness_weight # replaced per cell in cell_data
-	o["sw"] = o.meta_sampling_weight
+	o["sw"] = o.meta_ss_weight if SITE_W else o.meta_sampling_weight
 	return o
 
 
@@ -114,6 +123,9 @@ def cell_data(o, app, sdc, classes):
 	d = o[(o.meta_app == app) & (o.f_out_sdc == sdc)]
 	d = d[d.label.isin(c["support"])].reset_index(drop=True)
 	sw = d.sw.to_numpy().astype(float)
+	if SITE_W:
+		c["sw"], c["lw"] = sw, d.meta_ss_live_weight.to_numpy().astype(float)
+		return c
 	live = d.meta_liveness_weight.to_numpy().astype(float).copy()
 	for i in range(len(c["support"])):
 		m = c["y"] == i
@@ -134,7 +146,7 @@ def main():
 	# the protocol of quantify_v2, with the v2 apps and the pilot weights
 	Q2.Q.APPS = APPS
 	cells = [cell_data(o, app, sdc, classes) for app in APPS for sdc in Q2.OC_FLAGS]
-	R = {"date": date, "variant": variant, "oc": os.environ.get("QV2_OC", "all"), "stage1": STAGE1, "n": Q2.N, "reps": Q2.REPS, "splits": Q2.N_SPLITS, "fracs": Q2.FRACS,
+	R = {"date": date, "variant": variant, "weights": "site_stratum" if SITE_W else "draw", "oc": os.environ.get("QV2_OC", "all"), "stage1": STAGE1, "n": Q2.N, "reps": Q2.REPS, "splits": Q2.N_SPLITS, "fracs": Q2.FRACS,
 		"groups": Q2.GROUPS, "groups_crash": Q2.GROUPS_CRASH, "cal_cap": Q2.CAL_CAP, "root": root, "boot": Q2.BOOT, "physical": phys, "cells": {}, "coverage": {}}
 	with mp.Pool(min(16, os.cpu_count())) as pool:
 		for key, res in pool.imap_unordered(Q2.cell_task, [(c, phys, 100 + i) for i, c in enumerate(cells)]):

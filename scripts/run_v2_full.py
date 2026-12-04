@@ -29,6 +29,11 @@
 # After phase 1 every cell whose SDC target is reachable is at its target: interim SDC analysis,
 # scripts/v2_interim_sdc.sh (no GPU). Phase 2 takes the capped cells to the cap; phase 3 is
 # small, since the crash targets within the cap are mostly met by n_sdc already.
+# Decision of 2026-11-30: phase 2 is skipped (the bottleneck is the coverage of the high-liveness
+# sites, scripts/run_v2_topup.py, not more runs in the capped cells). Sessions run only the
+# phases of --phases (default: sdc); when phase 1 is done the session ends and runs
+# scripts/v2_interim_sdc.sh once (marker <root>/interim-sdc.done; --no-interim skips it).
+# "runs planned / left" and "hours left" count the active phases only.
 #
 # A session:
 #   - nvidia-smi works, the usual preflight (dmesg, mains power, lid, disk, no other GPU process);
@@ -59,8 +64,9 @@ DEFAULT_ROOT = ROOT + "/logs/full-v2-2026-11-27"
 GATE = 20
 MIN_BATCH_S = 600 # no gate is started with less than this time left
 PHASES = ["sdc", "sdc_capped", "crash"]
+ACTIVE = ["sdc"] # --phases
 TOOLS = ["injector", "mem_injector"]
-DRIVER_SCRIPTS = ("run_v2_full.py", "v2_coredump_check.py") # not run by the runs: may change between sessions
+DRIVER_SCRIPTS = ("run_v2_full.py", "v2_coredump_check.py", "run_v2_topup.py") # not run by the runs: may change between sessions
 COREDUMP_VARS = ("NVBITFI_COREDUMP", "CUDA_ENABLE_COREDUMP_ON_EXCEPTION", "CUDA_ENABLE_LIGHTWEIGHT_COREDUMP",
 	"CUDA_COREDUMP_FILE", "CUDA_COREDUMP_GENERATION_FLAGS", "CUDA_ENABLE_USER_TRIGGERED_COREDUMP")
 WORKLOAD_FILES = ("*.cu", "*.h", "Makefile", "run.sh", "sdc_check.sh", "signature.py", "golden_*", "finals.txt")
@@ -163,7 +169,7 @@ def tasks(plan):
 	for cell, x in cells:
 		if x["new_runs"] > x["new_sdc"]:
 			out.append(("crash", cell_of(cell, x, x["new_runs"]), x["new_runs"]))
-	return out
+	return [t for t in out if t[0] in ACTIVE]
 
 
 def cell_records(root, c):
@@ -197,11 +203,12 @@ def measured_factor(root, plan):
 def status(root, plan, quiet=False):
 	f = measured_factor(root, plan)
 	ts = tasks(plan)
-	rows, left_s, left_runs, done_runs = [], 0.0, 0, 0
+	rows, left_s, left_runs, done_runs, planned_runs = [], 0.0, 0, 0, 0
 	for phase, c, limit in ts:
 		d = done_of(root, c, limit)
 		prev = 0 if phase != "crash" else plan["cells"][pilot_name(c)]["new_sdc"]
 		todo = max(0, limit - max(d, prev))
+		planned_runs += limit - prev
 		rows.append((phase, c.name, min(d, limit), limit))
 		left_runs += todo
 		left_s += todo * c.sec * f
@@ -220,7 +227,7 @@ def status(root, plan, quiet=False):
 		sdc, _ = visible(pilot_records(PILOT, cell) + cell_records(root, cell_of(cell, x, x["new_runs"])))
 		rows_ok += sdc >= x["target_rows"]
 	gate_s = gate_seconds(root)
-	s = {"runs_done": done_runs, "runs_planned": plan["runs"], "runs_left": left_runs,
+	s = {"phases": ",".join(ACTIVE), "runs_done": done_runs, "runs_planned": planned_runs, "runs_planned_all_phases": plan["runs"], "runs_left": left_runs,
 		"hours_left": round(left_s / 3600, 2), "speed_factor": round(f, 3),
 		"gate_minutes_per_session": round(gate_s / 60, 1) if gate_s is not None else None,
 		"sdc_cells_planned_runs_done": "%d/%d reachable, %d/%d capped" % (planned["sdc"][0], planned["sdc"][1], planned["sdc_capped"][0], planned["sdc_capped"][1]),
@@ -461,7 +468,7 @@ def session(a):
 				break
 			b = batch(a.root, plan, deadline, measured_factor(a.root, plan), a.smoke)
 			if not b:
-				reason = "campaign done"
+				reason = "campaign done" if ACTIVE == PHASES else "phases %s done" % ",".join(ACTIVE)
 				break
 			cells = [c for _, c, _ in b if c.name not in gated]
 			t0 = time.monotonic()
@@ -515,6 +522,21 @@ def session(a):
 		print("BACKUP FAILED:\n" + bk.stdout)
 		drv.log(event="backup failed", session=name, output=bk.stdout[-500:])
 		rc = rc or 2
+	# interim SDC analysis (CPU only), once, when phase 1 is done
+	marker = a.root + "/interim-sdc.done"
+	if after["sdc_targets_done"] and not rc and not a.smoke and not a.no_interim and not os.path.exists(marker):
+		print("interim SDC analysis: scripts/v2_interim_sdc.sh (CPU, about an hour)", flush=True)
+		drv.log(event="interim start", session=name)
+		t0 = time.time()
+		it = subprocess.run(["bash", ROOT + "/scripts/v2_interim_sdc.sh"], cwd=ROOT)
+		drv.log(event="interim end", session=name, rc=it.returncode, seconds=round(time.time() - t0))
+		if it.returncode:
+			print("INTERIM ANALYSIS FAILED (rc %d): rerun scripts/v2_interim_sdc.sh" % it.returncode)
+			rc = 2
+		else:
+			with open(marker, "w") as f:
+				f.write("%s session %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), name))
+			print("interim SDC analysis done: logs/interim-sdc-*, ml/reports/*-interim*")
 	return rc
 
 
@@ -530,7 +552,12 @@ def main():
 	ap.add_argument("--dry-run", action="store_true")
 	ap.add_argument("--smoke", type=int, help="every task runs at most N runs (the chain only)")
 	ap.add_argument("--gate-dummy", type=int, choices=[0, 1, 2])
+	ap.add_argument("--phases", default="sdc", help="comma-separated phases to run (%s); default sdc" % ",".join(PHASES))
+	ap.add_argument("--no-interim", action="store_true", help="do not run scripts/v2_interim_sdc.sh after phase 1")
 	a = ap.parse_args()
+	ACTIVE[:] = [p for p in PHASES if p in a.phases.split(",")]
+	if not ACTIVE or set(a.phases.split(",")) - set(PHASES):
+		sys.exit("--phases: one or more of " + ",".join(PHASES))
 	a.root = os.path.abspath(a.root)
 	a.stop_at = None
 	if a.command == "plan":
