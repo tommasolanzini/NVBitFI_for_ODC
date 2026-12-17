@@ -1,25 +1,23 @@
 # NVBitFI_for_ODC
 
-Fork of [NVBitFI](https://github.com/NVlabs/nvbitfi) used in an MSc thesis on radiation effects in GPUs for orbital data centers. The fault injection results are combined with proton-beam data to map which GPU subsystems need protection.
+Fork of [NVBitFI](https://github.com/NVlabs/nvbitfi) for an MSc thesis on radiation effects in GPUs for orbital data centers: fault injection campaigns whose results are combined with proton-beam data to tell which GPU subsystems need protection. Targets: RTX PRO 1000 Blackwell (sm_120) and Jetson AGX Orin (sm_87).
 
-Main changes with respect to NVBitFI (tested with NVBit 1.5.5, Volta/Turing):
+Changes with respect to NVBitFI (NVBit 1.5.5, Volta/Turing):
 
-* **NVBit 1.8, CUDA 12, Blackwell (sm_120).** Shared build settings in `common/build.mk` (`NVBIT_PATH`, `ARCH`, `DUMMY`). All kernel launch APIs are intercepted, including `cuLaunchKernelEx`, which CUDA 12 runtimes use.
-* **Opcode table for current GPUs.** `common/arch.h` holds one table (opcode → group) generated with an X-macro. It covers the Blackwell instruction set (CUDA Binary Utilities 12.9) and every opcode in the sm_120 SASS of cuBLAS/cuBLASLt 12.9, which has zero unknown opcodes. The original table missed 49 opcodes used on sm_120 (e.g. `LDCU`, `UIADD3`, `R2UR`, `QMMA`, `DMMA`, `LDGSTS`, `LDSM`, `F2FP`) and counted them as `FADD`. Opcodes still missing go to `G_UNKNOWN`: they are reported at run time and never injected.
-* **Destination registers from NVBit's decoded operands** (`common/dests.h`) instead of string parsing. It separates GPRs, predicate registers, uniform registers and uniform predicates. It ignores discard targets (`RZ`, `URZ`, `PT`, `UPT`). It computes the right width of 64/128-bit, `IMAD.WIDE` and tensor-core results. Tested offline on 11 M sm_120 instructions (`tests/dests_test.cpp`).
-* **Injection into every register class** with the NVBit 1.8 device API: GPRs, **predicate registers**, **uniform registers** and **uniform predicates**.
-* **New instruction groups**: `tc` (tensor cores), `sfu` (MUFU), `fp16` (packed FP16/BF16/FP8), `uniform` (uniform datapath), `unknown`.
-* **Two-phase injection.** The target is selected BEFORE the instruction, with the same rules and the same instrumentation point as the profiler. It is corrupted AFTER the instruction.
-* **Hardware location in the log**: SM id, hardware warp slot, lane, CTA, register class and number.
-* **One JSON record per injection** (`results-*.jsonl`), ready for the ML pipeline.
-* **Bug fixes**: `SUST` was in two groups, `HSETP2` was in the wrong group (assert crash with `G_GP`), off-by-one in injection-site sampling, `__ballot` illegal on sm_70+, pf_injector deadlock past `INSTRUMENTATION_LIMIT` and injection into predicated-out instructions, Python 3 issues (`map` is lazy so SDC outputs were never saved, `dmesg` bytes/empty output, timeout check).
+* **NVBit 1.8, CUDA 12, sm_120.** Shared build settings in `common/build.mk` (`NVBIT_PATH`, `ARCH`, `DUMMY`); all launch APIs intercepted, `cuLaunchKernelEx` included.
+* **Opcode table** (`common/arch.h`, one X-macro table) covering the Blackwell ISA and all of cuBLAS/cuBLASLt 12.9 SASS. Opcodes still missing go to `G_UNKNOWN`: reported, never injected.
+* **Destinations from NVBit's decoded operands** (`common/dests.h`): GPR, predicate (PR), uniform (UR) and uniform predicate (UP) registers, discard targets ignored, correct widths. Offline test: `tests/dests_test.cpp`.
+* **Injection into every register class**, new groups (`tc`, `sfu`, `fp16`, `uniform`, `addr`, ...), multi-cell models, two-phase injection (target chosen before the instruction, corrupted after).
+* **One JSON record per injection** (`results-*.jsonl`) with hardware location (SM, warp slot, lane, CTA, register class and number).
+* **Extra tools:** memory-data injector (`mem_injector/`), register liveness (`liveness/`), ML pipeline (`ml/`).
+* Bug fixes of the original (opcode groups, sampling off-by-one, `__ballot` on sm_70+, pf_injector deadlock, Python 3).
 
 ## Requirements
 
 | | |
 |---|---|
-| OS | Linux x86_64 (NVBit does not run on Windows; WSL is not supported) |
-| NVBit | 1.8 (`nvbit-Linux-x86_64-1.8.tar.bz2` from the NVBit releases) |
+| OS | Linux x86_64 or aarch64 (NVBit does not run on Windows or WSL) |
+| NVBit | 1.8 |
 | CUDA toolkit | 12.0 or newer; 12.8 or newer for sm_120 |
 | NVIDIA driver | **580.xx or older** (NVBit 1.8 requirement) |
 | GCC | 8.5 or newer |
@@ -37,160 +35,88 @@ make -C profiler ARCH=sm_120
 make -C pf_injector ARCH=sm_120
 ```
 
-If the repository is somewhere else, pass `NVBIT_PATH=/path/to/nvbit_release_x86_64/core`.
+Elsewhere: pass `NVBIT_PATH=/path/to/nvbit_release_x86_64/core`. `DUMMY=1` builds an injector that goes through the whole path without flipping; `DUMMY=2` also writes the unchanged value back (gate of the campaigns).
+
+## Run
+
+```console
+./test.sh                                       # original NVBitFI example on simple_add
+python3 scripts/run_final_block.py <1-6> --dry-run        # final v1 campaign, one block (Blackwell)
+python3 scripts/run_v2_full.py plan | session | status    # v2 workloads campaign (Blackwell)
+python3 scripts/run_mem_campaign.py profile|list|run <app> <dir>   # memory injector, see mem_injector/README.md
+python3 scripts/run_liveness.py <app> <dir>               # register liveness
+```
+
+Each driver documents its options in its header. Results and datasets go to `logs/` (git-ignored); the ML part is described in `ml/README.md`.
+
+## Structure
+
+| Folder | Content |
+|---|---|
+| `injector/`, `profiler/`, `pf_injector/` | NVBit tools: register injector, profiler, original permanent-fault injector (not wired into the scripts) |
+| `mem_injector/` | flips data in global and shared memory |
+| `liveness/` | register liveness tool |
+| `common/` | opcode table, destination analysis, build settings |
+| `scripts/` | campaign drivers, injection lists, result parsing, dataset export |
+| `test-apps/` | workloads: v1 (gemm, cnn, ptr_chase, shm_stencil, sfu_math, ...), v2 (attention, cnn_v2, gemm_smem, gemm_tc, reduce, spmv, stencil2d, shared harness in `v2common/`) |
+| `tests/` | offline tests (`make -C tests check`) and hardware probes (`desc_probe`, `l1_probe`, `shm_probe`, `kernel_timing`, `coredump_probe`) |
+| `fi_coverage/` | coverage computation and figures |
+| `ml/` | stage-1 classifier and quantification |
+| `docs/` | design of the v2 workloads |
 
 ## Instruction groups
 
-Each opcode belongs to one exclusive group, given by the unit that produces its result. `gppr` and `gp` are aggregates defined by the destination operands.
+Each opcode belongs to one group, given by the unit that produces its result; `gppr` and `gp` are aggregates.
 
 | id | group | what | injectable destinations |
 |---|---|---|---|
-| 0 | fp64 | DADD, DFMA, DMUL, ... | all destinations (GPR + PR) |
-| 1 | fp32 | FADD, FFMA, FMUL, FMNMX, ... | all destinations |
-| 2 | ld | LDG, LDS, LDSM, LDC, LDL, ... | all destinations |
-| 3 | pr | ISETP, FSETP, DSETP, PLOP3, R2P, ... | predicate registers |
+| 0 | fp64 | DADD, DFMA, DMUL, ... | all (GPR + PR) |
+| 1 | fp32 | FADD, FFMA, FMUL, FMNMX, ... | all |
+| 2 | ld | LDG, LDS, LDSM, LDC, LDL, ... | all |
+| 3 | pr | ISETP, FSETP, DSETP, PLOP3, R2P, ... | PR |
 | 4 | nodest | stores, branches, barriers, LDGSTS, REDG, ... | none |
-| 5 | others | integer, conversion, move, shuffle, atomics, ... | all destinations |
-| 6 | tc | HMMA, IMMA, DMMA, QMMA, OMMA | all destinations |
-| 7 | sfu | MUFU | all destinations |
-| 8 | fp16 | HADD2, HFMA2, HMUL2, QFMA4, ... | all destinations |
-| 9 | uniform | UIADD3, ULEA, LDCU, S2UR, R2UR, VOTEU, ... | uniform registers + uniform predicates |
+| 5 | others | integer, conversion, move, shuffle, atomics, ... | all |
+| 6 | tc | HMMA, IMMA, DMMA, QMMA, OMMA | all |
+| 7 | sfu | MUFU | all |
+| 8 | fp16 | HADD2, HFMA2, HMUL2, QFMA4, ... | all |
+| 9 | uniform | UIADD3, ULEA, LDCU, S2UR, R2UR, VOTEU, ... | UR + UP |
 | 10 | unknown | opcodes missing from `arch.h` | none |
-| 11 | gppr | any non-uniform instruction writing a GPR or PR | GPRs + predicate registers |
-| 12 | gp | any non-uniform instruction writing a GPR | GPRs (original NVBitFI default) |
-| 13 | addr | LD, LDG, LDS, ST, STG, STS, ATOM, ATOMG, ATOMS, RED with a register in the address | not a destination: see "Address at the moment of use" |
+| 11 | gppr | any non-uniform instruction writing a GPR or PR | GPR + PR |
+| 12 | gp | any non-uniform instruction writing a GPR | GPR (original default) |
+| 13 | addr | loads, stores and atomics with a register in the address | address at the moment of use |
+| 14 | addr_store | group 13 restricted to stores, without the descriptor | address at the moment of use |
 
-Profile counts per group are the **injectable** dynamic instances, i.e. those with at least one destination of the right class and the guard predicate true. Uniform-datapath instructions execute once per warp and are counted once per warp. For 1-bit destinations (predicates), `FLIP_SINGLE_BIT` and `FLIP_TWO_BITS` invert the predicate, `RANDOM_VALUE` writes a random 0/1 and `ZERO_VALUE` writes 0.
+Profile counts are the injectable dynamic instances (a destination of the right class and the guard predicate true); uniform instructions count once per warp. On 1-bit destinations the bit-flip models invert the predicate.
 
-## Multi-cell upsets in registers
+## Fault models
 
-One particle can flip several neighbouring cells. The physical layout of the register files is not known, so these models say nothing about which cells are really neighbours: model and size are parameters, and every record keeps all the cells hit.
+* **Single and multi-cell upsets in registers.** `MCU_ADJ_BITS` (k adjacent bits), `MCU_ADJ_REGS` (same bit of Rn..Rn+k-1), `MCU_ADJ_LANES` (same register in k adjacent lanes), k = 2..8, encoded as `mcu_bfm(model, k)`. `requested_cells` against `cells` shows what could not be reached (inactive lanes, registers above the highest one the function names). Size distribution for reweighting: `scripts/mcu_sizes.py`.
+* **Address at the moment of use** (groups 13 and 14): one bit of an address register (`ra`, `ur`, or the descriptor `desc`, see `tests/desc_probe/README.md`) is flipped before the instruction and restored after it. The record classifies the result (`addr_class`, `store_wrong_location`, ...). Compare rates per `addr_part`: `desc` takes most flips where it exists.
 
-| id | model | what it flips | size k |
-|---|---|---|---|
-| 4 | `MCU_ADJ_BITS` | k adjacent bits of one register. `FLIP_TWO_BITS` is k = 2 | 2..8 |
-| 5 | `MCU_ADJ_REGS` | same bit of Rn, Rn+1, ... of one thread (uniform registers: URn, URn+1, ...) | 2..8 |
-| 6 | `MCU_ADJ_LANES` | same bit of the same register in k adjacent lanes of the warp | 2..8 |
+## Known pitfalls (NVBit 1.8, sm_120)
 
-Model and size go in one integer, in `inst_value_igid_bfm_map` and in the file names: `mcu_bfm(MCU_ADJ_BITS, 3)` = 43.
-
-- **Predicate registers** (flags of one thread, P0-P6) and **uniform predicates** (flags of one warp, UP0-UP6): models 4 and 5 flip k adjacent bits around the destination, also non-destination flags. Model 6 flips the same predicate in k lanes.
-- **Window.** `MCU_ADJ_LANES` draws a window of k lanes holding the selected one. `MCU_ADJ_BITS` draws its window inside the 32 bits.
-- **What cannot be reached.** A lane that is not active does not run tool code, so it cannot be written. `MCU_ADJ_REGS` stops at the highest register named by the code of the function: a neighbour above it is not written, so it cannot make a run SDC, and a physically adjacent unused register would be Masked anyway. Reading above it can fail: on `gemm_core` `num_registers` says 40, the code uses up to R37, and DUMMY=1 runs that read R38 ended in `illegal instruction` (cause not established). `requested_cells` is what the model asked for, `cells` what was written, so the shortfall can be counted.
-- **Uniform registers have no lanes:** model 6 on group `uniform` is refused at startup.
-- `cells` in the JSONL has `reg_no`, `lane`, `tid`, `mask`, `before`, `after` per register. A predicate model with k bits is one cell with k bits in `mask`. The top-level fields stay those of the selected cell.
-
-Default distribution of the sizes, for weighting afterwards and not for sampling: `scripts/mcu_sizes.py`, with its sources and how far they apply to this GPU.
-
-## Address at the moment of use
-
-A transient fault in the path of an address, not in the register: the instruction uses a wrong address, then the register is correct again. Group `addr` (13), model `FLIP_SINGLE_BIT`.
-
-- **BEFORE** the instruction, one bit of a register of the address is flipped. **AFTER**, the register gets its value back, unless the instruction wrote that register itself (`LDG.64 R2, [R2.64]`). The check is per register: `LDG R2, [R2.64]` overwrites R2 but R3 comes back.
-- **Which bit:** uniform over the significant bits of all the register parts:
-
-  | Part | Registers | Significant bits |
-  |---|---|---|
-  | `ra`, global | Rn:Rn+1 | 49, virtual address: assumed, not measured |
-  | `ra`, 32-bit | Rn | 32 |
-  | `ra`, shared | Rn | 17: 102400 bytes per SM |
-  | `ur`, in `[R+UR]` | URn, or URn:URn+1 | 32, or 49 |
-  | `desc`, in `desc[UR]` | URn:URn+1 | 64: undocumented, see `tests/desc_probe/README.md` |
-
-- **Immediate offsets are not reachable.** `[R5+0x1fc]`: 0x1fc is in the instruction word, not in a register.
-- **Uniform parts hit the whole warp:** `ur` and `desc` are read by all the active lanes for that instruction. `ra` is one thread.
-- **`desc` takes most of the flips where it exists** (64 bits against 49), and on its own it does not change the address. Compare the rates per `addr_part`.
-- **Record:** `addr_orig`, `addr_new`, `addr_part`, `addr_bit`, `mem_access`, `addr_space`, `addr_valid`, `addr_class`, `store_wrong_location`, `addr_restored`, `addr_overwritten`, and in global memory buffer and offset of both addresses.
-- **`addr_valid` means "inside a live allocation of the application"**, or inside the window of the CTA in shared memory. Memory of the tool or of the CUDA runtime is not tracked, so a load can be "invalid" and still not crash.
-- **`addr_class`:** `load_valid`, `load_invalid`, `store_invalid`, `atomic_invalid`, `desc_*`, and apart `store_wrong_location` and `atomic_wrong_location`: a write in valid memory, which corrupts another location with no error, and leaves the right one stale.
-- **Not generalised to all source operands.** The device code works on (register class, register, bit), so another source needs only a way to list its candidates, but only addresses are implemented.
-- With DUMMY=1 `addr_new` is computed and not used.
-
-`scripts/check_fault_locations.py` compares the wrong elements of each run with the record.
-
-Pilot, single seed, not final (20-100 runs per configuration, on gemm, ptr_chase and shm_stencil). DUMMY=1: 240/240
-Masked, counts equal to the profile, before == after in all cells. DUMMY=0, address model, SDC/crash/Masked: gemm
-13/23/64, ptr_chase 15/27/58, of which the descriptor 0/2/64 and 0/0/58, so read the address register and the
-descriptor apart. Location check: 475/486 register SDCs inside the expected elements. All 11 exceptions are
-`MCU_ADJ_REGS`, where a neighbouring register can hold an index or a pointer, which displaces a store; one of them
-(ptr_chase, `k_walk`, FFMA R0-R2, 24 wrong elements across the warp) is not explained yet. `MCU_ADJ_REGS` can write
-fewer cells than asked (574 of 590) because the range stops at the highest register the function names.
-
-## Uniform predicates: reads and writes through NVBit
-
-`nvbit_read_upred_reg()` and `nvbit_write_upred_reg()` change the run by themselves on this setup (NVBit 1.8, sm_120): with no value changed, a loop-control `UISETP` in `k_fc` of cnn crashed 28/28 runs (Xid 31) and `UISETP` at 0x7f0 of `gemm_tc` gave 2/2 SDCs. Comparing the registers across the write shows the cause: R5 of the calling thread becomes 0, in every run checked, and no other GPR or uniform register changes. R1 was left out of the comparison.
-
-So the injector takes the value from `nvbit_add_call_arg_upred_reg()`, which changes nothing, and saves and restores the GPRs around the write (`write_upred_keep_gprs`). Checked on the same sites: writing the same value back gives 11/11 Masked on uniform predicate sites, and a real flip reaches both the argument and the read of a later call on the same instruction. `nvbit_read_pred_reg()` and `nvbit_write_pred_reg()` showed no such change on 24 sites of `gemm_core`.
-
-**`DUMMY=2`** writes the unchanged value back, so a gate also runs the write path, which `DUMMY=1` skips. `run_final_block.py` uses it. Without it a write that perturbs the run cannot be seen.
-
-Older data: every run on a uniform predicate before this fix has R5 at 0 in the injecting thread, on top of the flip. In `final-v1` and the 2026-11-03 pilot that is 19 of the 1000 uniform runs (all `gemm_tc`: 10 crash, 9 SDC); do not use them.
-
-## The stack pointer (R1)
-
-The kernels of all the workloads start with `LDC R1, c[0x0][0x37c]` and then never read R1: it is the ABI stack pointer, and they use no stack. NVBit's
-instrumentation uses it anyway. So a flip in R1 can change a run through the tool, where the same flip in the real kernel would do nothing.
-
-Measured on `k_walk` of ptr_chase, R1 flips alone, before the fix (`logs/run39-2026-11-05/`):
-
-| Bit flipped | Result |
-|---|---|
-| 0-2 | crash, `misaligned address` |
-| 3-8, 10 | Masked |
-| 9, lane 0 | 21-22 threads of the warp never store their result; no other lane gave this, in 40 runs |
-| 11-31 | crash, `illegal memory access`, Xid 13 |
-
-So the injector does not write R1 when no instruction of the kernel, or of what it calls, reads it (`reads_gpr`). The flip stays in the record, with
-before == after and `sp_not_written`, and in the denominator, as it is a real instance that a real flip would leave masked. After the fix 40/40 flips were Masked.
-
-If a kernel does read R1, the injector writes it and sets `sp_read_by_app`. Then an effect may come from the application or from the tool, and those runs must be
-looked at apart. No workload here does. `pf_injector`, not wired into the scripts, does not have this guard. Why lane 0 and bit 9 lose the stores is not established: NVBit is closed.
+* **Uniform predicates:** `nvbit_write_upred_reg()` zeroes R5 of the calling thread. The injector reads the value from the call argument and saves and restores the GPRs around the write. Uniform-predicate runs before this fix (19 `gemm_tc` runs in `final-v1` and the 2026-11-03 pilot) must not be used.
+* **The stack pointer (R1):** NVBit's instrumentation uses it, so a flip in R1 can act through the tool. The injector does not write R1 when the kernel never reads it (`sp_not_written`, kept in the denominator); if it does, the run is marked `sp_read_by_app` and must be looked at apart. `pf_injector` has no such guard.
+* NVBit 1.8 ignores `TMPDIR` and leaves `/tmp/nvbit_*` behind: the scripts remove them after each run (`scripts/run_tmp.py`).
 
 ## Register liveness
 
-`liveness/` measures, for each value written to a GPR, predicate register, uniform register or uniform predicate, the time from the write to the last read
-before the next write. Time runs on the thread (GPR, predicate registers) or on the warp (uniform registers and predicates).
-
 ```bash
 make -C liveness ARCH=sm_120
-python3 scripts/run_liveness.py gemm <dir>                                # also checks the golden output
-python3 scripts/liveness_report.py occupancy <dir>/liveness.jsonl         # (a) live share per kernel
-python3 scripts/liveness_report.py reweight <dir>/liveness.jsonl results-*.jsonl   # (b) rates per bit x time
+python3 scripts/run_liveness.py gemm <dir>
+python3 scripts/liveness_report.py occupancy <dir>/liveness.jsonl                  # live share per kernel
+python3 scripts/liveness_report.py reweight <dir>/liveness.jsonl results-*.jsonl   # rates per bit x time
 ```
 
-- **Occupancy:** live bit x time over the register bit x time, per kernel and class, against used and allocated registers. Also the share of the whole file of an SM, from the
-  resident warps, with the 256 KiB of the specs, not measured.
-- **Reweighting:** a campaign draws writes, so a value that lives 1000 instructions counts as one that lives 1. Weight of a run: mean live time of its site x destinations of the
-  instruction x bits. `reweight` writes the live time of each sampled instance in `.samples.jsonl`. `dead_effects` lists the runs that changed the outcome on a site never read: these must not exist.
+Measures, per written value, the time to its last read. Limits: times are in instructions (cycles are dominated by the tool); liveness is per register, not per bit; an instance gets the mean of its site; the flip comes right after the write, so reweighted rates are an upper bound; only operands named in the SASS are sources. `reweight` marks a group `dominated` when one site has over 50% of the weight (e.g. gemm `pr`).
 
-Limits:
+## First run on a new GPU
 
-- **Cycles are almost all tool time:** about 24000 cycles per instruction on `k_walk`, far above a real instruction. Shares in cycles are therefore close to those in instructions (gemm_core GPR 0.684 and 0.670), and do not show real latency. Use instructions. The residents per SM and the share of the file are also measured under the tool.
-- **Register level, not bit level:** reading a value makes all its bits live, also where the instruction ignores some.
-- **Site level for instances:** the same `inst_id` does not hit the same thread twice, so an instance gets the mean of its site, not its own lifetime.
-- **A rate decided by one site:** `reweight` reports `top_site` and marks a group `dominated` when one site has over 50% of the weight. Such a rate describes that site, not the group. **gemm `pr` on bit x time is this case:** one site, `ISETP.NE P0, R5` at 0xd0 of `gemm_core`, has 75% of the weight and is Masked in 57/57 runs, because it tests the remainder loops, which N=128 never runs (inferred from SASS and outcomes). Do not use it as the general rate of predicate registers.
-- **Time of the flip:** the injector flips right after the write, so all the reads see it. A flip later in the interval misses the earlier reads, so reweighted rates are an upper bound on that side.
-- **Implicit sources:** only the operands named in the SASS. `reads_no_write` counts the reads of a register no instruction wrote: 0 on gemm, cnn and ptr_chase. `CALL`/`RET` (sfu_math) were not run here.
-
-Validation: 40 offline source cases, `make -C tests check`. By hand on `k_walk`: `FFMA R0` 6 instructions (one loop), `LDC R1` and `HFMA2 R0` dead. Writes per instruction == profile on gemm and cnn, for `gp` and `uniform`. Output equal to the golden. On 6000 `final-v1` runs on gemm and 200 on cnn, the only runs with an effect on a dead site were the 6 on R1.
-
-## Stores only (group 14)
-
-`G_ADDR_STORE` is the address model restricted to stores, and to the address register or the UR of the address, not to the descriptor. So every run moves a store, and `store_wrong_location` has enough runs: stores are too rare for it in group 13. The rate is conditional on a flip in a store address: to compare it with group 13, reweight it by the share of stores.
-
-## Injection log and results
-
-`nvbitfi-injection-log-temp.txt` now also contains `regType` (GPR/PR/UR/UP), `smID`, `warpID` (hardware warp slot), `laneID`, `ctaID` and `groupInstrs`. `groupInstrs` is the number of injectable instances of the group in the kernel; it must match the profile.
-
-Next to every `results-*.txt` (same format as NVBitFI), `run_one_injection.py` writes `results-*.jsonl` with one JSON object per injection: app, group, model, kernel, PC, opcode, thread, CTA, SM, warp slot, lane, register class and number, mask, before/after value, outcome category, runtime and dmesg.
-
-## First run on a new GPU (checklist)
-
-1. `make -C tests` and `./tests/dests_test --check`, the offline destination analysis (no GPU needed).
-2. Profile with `TOOL_VERBOSE=1`. Every static instruction is printed with its group and destinations. Check that there are no `opcode ... is not in common/arch.h` warnings.
-3. Build the injector with `DUMMY=1` and run a short campaign. Every outcome must be *Masked* and `groupInstrs` must match the profile.
-4. Run a few injections per group with `TOOL_VERBOSE=1`. The log must show `regType`/`regNo`, and no `Expected reg value doesn't match` (sanity check of the NVBit register-read path).
-5. Uniform registers and predicates are written by a single lane, the warp leader. Check with a few `G_UNIFORM` and `G_PR` injections that the corrupted value is visible to the whole warp (UR/UP) or to the thread (PR).
+1. `make -C tests` and `./tests/dests_test --check` (offline, no GPU).
+2. Profile with `TOOL_VERBOSE=1`: no `opcode ... is not in common/arch.h` warnings.
+3. Injector with `DUMMY=1`, short campaign: every outcome Masked and `groupInstrs` equal to the profile.
+4. A few injections per group with `TOOL_VERBOSE=1`: `regType`/`regNo` in the log, no `Expected reg value doesn't match`.
+5. A few `G_UNIFORM` and `G_PR` injections: the corrupted value is visible to the whole warp (UR/UP) or to the thread (PR).
 
 ---
 

@@ -5,8 +5,8 @@
 is inflated and the workloads launch each kernel once, on purpose.
 
 `scripts/run_mem_campaign.py profile` runs the copy 10 times, without the tool and with
-`CUDA_MODULE_LOADING=EAGER`, and uses the mean of launches 2-5 (0-based) as the kernel duration. Results,
-limits and the reason nsys is not used: "The first launch of a kernel" in `mem_injector/README.md`.
+`CUDA_MODULE_LOADING=EAGER`, and uses the mean of launches 2-5 (0-based) as the kernel duration (limits:
+`mem_injector/README.md`). Nsight Systems of CUDA 12.9 collected no GPU activity on this driver.
 
 The times are from the host: launch plus `cudaDeviceSynchronize`. Do not use these binaries for injection.
 

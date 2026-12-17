@@ -22,6 +22,7 @@ deep-thought/
 # campaign backup), workload executables, SASS dumps (cuobjdump, regenerated)
 bin/
 *.sass
+test-apps/simple_add/simple_add
 test-apps/attention/attention
 test-apps/cnn_v2/cnn_v2
 test-apps/gemm_smem/gemm_smem
