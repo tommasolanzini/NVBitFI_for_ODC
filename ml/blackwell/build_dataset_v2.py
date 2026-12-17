@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Stage-1 dataset of the v2 pilot: one row per visible run (SDC, crash, timeout). No GPU.
 #
-#   ~/thesis/venv-ml/bin/python ml/build_dataset_v2.py [root[:root...]] [out.parquet]
+#   ~/thesis/venv-ml/bin/python ml/blackwell/build_dataset_v2.py [root[:root...]] [out.parquet]
 #
 # Input: the result JSONL files of <root>/dummy0 (scripts/run_v2_pilot.py, and the full
 # campaign scripts/run_v2_full.py, whose cells v2full-* are the pilot cells with new seeds:
@@ -9,7 +9,7 @@
 # holds the observable signature computed in the run directory (test-apps/v2common/
 # signature.py). Labels: ml/label_map.yaml through ml/labels.py, as v1.
 #
-# Columns, as ml/build_dataset.py:
+# Columns, as ml/blackwell/build_dataset.py:
 #   f_      features of v1, same names and meaning (outcome, CUDA error, Xid, output
 #           signature of the final output). f_xid31_*: computed from the allocation log
 #           of the run (S6), exact 64-bit bases, instead of the golden profile
@@ -36,8 +36,10 @@ import numpy as np
 import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+ML = os.path.dirname(HERE)  # ml/
+ROOT = os.path.dirname(ML)
 sys.path.insert(0, HERE)
+sys.path.insert(0, ML)  # labels
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import labels  # noqa: E402
 import xid_features as xf  # noqa: E402
@@ -45,7 +47,7 @@ import build_dataset as v1  # noqa: E402
 import liveness_report as lr  # noqa: E402
 
 PILOT = os.path.join(ROOT, "logs/pilot-v2-2026-11-25")
-OUT = os.path.join(HERE, "data/stage1_v2.parquet")
+OUT = os.path.join(ML, "data/stage1_v2.parquet")
 V2 = ["gemm_smem", "gemm_tc", "cnn_v2", "attention", "spmv", "stencil2d", "reduce"]
 SDC, MASKED = (16, 17, 18), (1, 2, 3)
 SITE_LINE = 128

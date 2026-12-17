@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # Markdown report of the final v2 analysis (scripts/v2_final.sh, 2026-12-03). No GPU.
 #
-#   ~/thesis/venv-ml/bin/python ml/final_v2_report.py [date] -> ml/reports/final-v2-<date>.md
+#   ~/thesis/venv-ml/bin/python ml/blackwell/final_v2_report.py [date] -> ml/blackwell/reports/final-v2-<date>.md
 #                                                            + final-v2-<date>.json (the tables)
-# Inputs (ml/reports, ml/data):
+# Inputs (ml/blackwell/reports, ml/data):
 #   stage1_v2_{pre,final}_allruns.parquet       coverage: pre = pilot + full, final = + top-up
 #   train-v2-{pre,final}-<date>.json            stage 1, site split, SHAP (A+xid+v2, final)
 #   train-v2-interim-2026-11-30.json            interim stage 1 (same data as pre)
@@ -19,8 +19,9 @@ import numpy as np
 import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ML = os.path.dirname(HERE)  # ml/
 REP = os.path.join(HERE, "reports")
-DATA = os.path.join(HERE, "data")
+DATA = os.path.join(ML, "data")
 INTERIM = "2026-11-30"
 CFG = "site|physical|sites"
 METHODS = ("PACC", "EM")
@@ -126,7 +127,7 @@ def cell_rows(R, oc):
 # ---------------------------------------------------------------- 5. SHAP
 
 def shap_v2(W, d):
-	"""W: ml/shap_v2_within.py output. Shares of the total over all the features, ranks."""
+	"""W: ml/blackwell/shap_v2_within.py output. Shares of the total over all the features, ranks."""
 	if W is None:
 		return None
 	out = {}
@@ -394,7 +395,7 @@ def main():
 	J["shap"] = S
 	if S:
 		md.append("Model of `train_v2.py` (A+xid+v2, all the visible rows of the final dataset, median iterations of the folds), "
-			"SHAP on up to 4000 rows of each outcome subset (`ml/shap_v2_within.py`). The outcome subset is known before stage 1 "
+			"SHAP on up to 4000 rows of each outcome subset (`ml/blackwell/shap_v2_within.py`). The outcome subset is known before stage 1 "
 			"(f_out_sdc), so the measure that counts is the **within-subset** SHAP: mean |phi - mean of phi over the subset|, "
 			"summed over the classes. The plain mean |phi| of `train_v2.py` is shown for comparison. On crash rows most v2 "
 			"signatures are missing (the process dies before writing its output), so their plain SHAP there is almost "
@@ -433,7 +434,7 @@ def main():
 
 	md.append("## Findings\n\n<!-- FINDINGS -->\n")
 	md.append("## Reproduce\n\n```\nscripts/v2_final.sh 150      # STEPS=\"data train shap quant v1 report\", DATE=%s\n```\n"
-		"Logs in `logs/final-v2-%s/`, JSON in `ml/reports/{train-v2,quantify-v2-pilot}-{pre,final}-*-%s.json`, "
+		"Logs in `logs/final-v2-%s/`, JSON in `ml/blackwell/reports/{train-v2,quantify-v2-pilot}-{pre,final}-*-%s.json`, "
 		"`quantify-v2-final-v1-cal150-%s.json`, tables of this report in `final-v2-%s.json`.\n" % (date, date, date, date, date))
 	out = os.path.join(REP, "final-v2-%s.md" % date)
 	old = open(out).read() if os.path.isfile(out) else ""

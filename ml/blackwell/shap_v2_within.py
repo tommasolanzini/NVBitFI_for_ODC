@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SHAP of the v2 signatures INSIDE each outcome subset (final analysis, 2026-12-03). No GPU.
 #
-#   ~/thesis/venv-ml/bin/python ml/shap_v2_within.py <stage1.parquet> <train-v2 json> <out.json>
+#   ~/thesis/venv-ml/bin/python ml/blackwell/shap_v2_within.py <stage1.parquet> <train-v2 json> <out.json>
 #
 # train_v2.py reports mean |SHAP| per subset. On the crash rows most v2 signatures are missing
 # (the process dies before the output exists), so their SHAP there is nearly the same on every

@@ -19,7 +19,7 @@ import glob, json, os, re
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+ROOT = os.path.dirname(os.path.dirname(HERE))  # repo root (this file is in ml/blackwell/)
 FINAL = os.path.join(ROOT, "logs/final-2026-11-05")
 V1 = os.path.join(ROOT, "logs/final-v1-2026-11-03-gemm")
 

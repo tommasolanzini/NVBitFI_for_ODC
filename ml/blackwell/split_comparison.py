@@ -6,7 +6,7 @@
 #      sites with >= 20 and >= 5 runs; the sites with the most weight and the fewest runs
 #   2. stage 1 and quantification with four splits, same model and features as the reference:
 #        site      the reference: site-grouped folds (out-of-fold posteriors already written by
-#                  ml/train_xid.py for v1, ml/train_v2.py for v2), calibration/pool split by site
+#                  ml/blackwell/train_xid.py for v1, ml/blackwell/train_v2.py for v2), calibration/pool split by site
 #        run       a) random split by run, 5 folds stratified by class, no groups
 #        run_w     b) as a), with the liveness weights inside each class in training, in the
 #                  test metrics and in the calibration (confusion matrices, calibrator)
@@ -18,12 +18,12 @@
 #      run of the same site, or an identical one (same site, register and bit / word and bit),
 #      in the training folds.
 #
-#   nice -n 19 ~/thesis/venv-ml/bin/python ml/split_comparison.py v1|v2 [date]
+#   nice -n 19 ~/thesis/venv-ml/bin/python ml/blackwell/split_comparison.py v1|v2 [date]
 #       v2 input: STAGE1_V2 (default ml/data/stage1_v2.parquet), V2_TAG (site OOF
 #       oof_v2<tag>_A_xid_v2.parquet), V2_ROOTS (":"-separated roots of the raw records)
 #       env: SPLIT_THREADS (LightGBM threads, default 6), SPLIT_PROCS (default 6),
 #            QV2_CAL_CAP (default 150)
-#       -> ml/reports/split-comparison-<campaign>-<date>.json, ml/reports/split/oof_*.parquet
+#       -> ml/blackwell/reports/split-comparison-<campaign>-<date>.json, ml/blackwell/reports/split/oof_*.parquet
 #
 # Weights in b) and c): w = liveness weight (v2: sampling weight x liveness weight); a run
 # without one (memory, addr) gets the mean of its (workload, class), so it is not re-weighted.
@@ -40,8 +40,10 @@ from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import StratifiedKFold
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+ML = os.path.dirname(HERE)  # ml/
+ROOT = os.path.dirname(ML)
 sys.path.insert(0, HERE)
+sys.path.insert(0, ML)  # labels
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import train_gbdt as T  # noqa: E402
 import quantify as Q  # noqa: E402
@@ -77,7 +79,7 @@ def load_v1():
 	runs["bitkey"] = np.where(runs.injector == "mem", runs.offset + "|" + runs.bit,
 		runs.reg_class + runs.reg_no + "|" + runs["mask"])
 	tr = tr.merge(runs[["run_id", "lw", "bitkey"]], left_on="meta_run_id", right_on="run_id", how="left").drop(columns="run_id")
-	feats = [c for c in tr.columns if c.startswith(("f_", "fw_"))]  # A+xid (ml/train_xid.py)
+	feats = [c for c in tr.columns if c.startswith(("f_", "fw_"))]  # A+xid (ml/blackwell/train_xid.py)
 	site = pd.read_parquet(os.path.join(T.REPORTS, "oof_Axid.parquet"))
 	phys = Q.physical(json.load(open(Q.COV)), Q._runs_by_app())
 	# all runs (Masked included) for the coverage, the selection of stage 1 without the outcome
@@ -101,10 +103,10 @@ def load_v1():
 def load_v2():
 	import build_dataset_v2 as B2
 	import quantify_v2_pilot as QP
-	data = os.environ.get("STAGE1_V2", os.path.join(HERE, "data/stage1_v2.parquet"))
+	data = os.environ.get("STAGE1_V2", os.path.join(ML, "data/stage1_v2.parquet"))
 	full = pd.read_parquet(data)
 	cnt, sites = full.label.value_counts(), full.groupby("label").meta_site.nunique()
-	keep = [c for c in cnt.index if cnt[c] >= 10 and sites[c] >= 2]  # as ml/train_v2.py
+	keep = [c for c in cnt.index if cnt[c] >= 10 and sites[c] >= 2]  # as ml/blackwell/train_v2.py
 	tr = full[full.label.isin(keep)].reset_index(drop=True)
 	roots = [os.path.abspath(x) for x in os.environ.get("V2_ROOTS", B2.PILOT).split(":")]
 	keys = {}

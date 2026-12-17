@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-# Quantification of the v2 pilot with THE SAME protocol as ml/quantify_v2.py (calibration
+# Quantification of the v2 pilot with THE SAME protocol as ml/blackwell/quantify_v2.py (calibration
 # learning curve, run split and site split, class and site weights, a-priori groups, full
-# bootstrap), on the out-of-fold posteriors of ml/train_v2.py.
+# bootstrap), on the out-of-fold posteriors of ml/blackwell/train_v2.py.
 #
-#   OMP_NUM_THREADS=1 ~/thesis/venv-ml/bin/python ml/quantify_v2_pilot.py <variant> [date]
+#   OMP_NUM_THREADS=1 ~/thesis/venv-ml/bin/python ml/blackwell/quantify_v2_pilot.py <variant> [date]
 #       variant: A_xid (v1 features on the v2 workloads) or A_xid_v2 (with the new signatures)
-#       -> ml/reports/quantify-v2-pilot-<variant>-<date>.json
+#       -> ml/blackwell/reports/quantify-v2-pilot-<variant>-<date>.json
 #
 # What changes with v2, and how the protocol is kept:
 #   - Runs are drawn per static site (v2_lists.py), not per dynamic instance. Each run has a
@@ -14,7 +14,7 @@
 #     weights" (v1: liveness weight) by w x liveness weight. Calibration rows stay unweighted,
 #     as in v1.
 #   - Physical proportions (bits x time of each structure x P(outcome | class)) from the same
-#     ingredients as ml/quantify.py, measured on the v2 workloads without ncu:
+#     ingredients as ml/blackwell/quantify.py, measured on the v2 workloads without ncu:
 #       GPR, PR, UR, UP: liveness tool (live share of the register file per launch, resident
 #         warps), launches weighted by their duration (kernel-timing.json of the memory
 #         profile, host-timed, FI_TIMING)
@@ -24,7 +24,7 @@
 #       addr share: instances of the addr stratum / (addr + gp group instances)
 #       P(outcome | class): rates weighted by the sampling weight (per-instance rates)
 #   QV2_WEIGHTS=site (final analysis, 2026-12-03, pilot + full + top-up): the site is the
-#     stratum (ml/build_dataset_v2.py meta_ss_*): sw = meta_ss_weight (per instance), lw =
+#     stratum (ml/blackwell/build_dataset_v2.py meta_ss_*): sw = meta_ss_weight (per instance), lw =
 #     meta_ss_live_weight (bit x time of the site / runs of the site; memory rows: 1); the GPR
 #     split by unit is the live bit x time of each stratum, all its sites (meta_stratum_W),
 #     instead of instances x mean sampled liveness; P(outcome | class) weighted by sw.
@@ -34,15 +34,17 @@ import numpy as np
 import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+ML = os.path.dirname(HERE)  # ml/
+ROOT = os.path.dirname(ML)
 sys.path.insert(0, HERE)
+sys.path.insert(0, ML)  # labels
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import quantify as Q  # noqa: E402
 import quantify_v2 as Q2  # noqa: E402
 import liveness_report as lr  # noqa: E402
 
 PILOT = os.environ.get("V2_ROOT", os.path.join(ROOT, "logs/pilot-v2-2026-11-25"))
-STAGE1 = os.environ.get("STAGE1_V2", os.path.join(HERE, "data/stage1_v2.parquet"))
+STAGE1 = os.environ.get("STAGE1_V2", os.path.join(ML, "data/stage1_v2.parquet"))
 APPS = ["gemm_smem", "gemm_tc", "cnn_v2", "attention", "spmv", "stencil2d", "reduce"]
 GPR_CLASSES = ["fp32", "fp64", "fp16", "tc", "sfu", "int", "move", "ld_data", "ld_const"]
 MAX_WARPS = 48

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-# Xid-detail features (ml/xid_features.py): A vs A+xid and B2 vs B2+xid, with the folds,
-# seed and parameters of ml/train_gbdt.py.
+# Xid-detail features (ml/blackwell/xid_features.py): A vs A+xid and B2 vs B2+xid, with the folds,
+# seed and parameters of ml/blackwell/train_gbdt.py.
 #
-#   ~/thesis/venv-ml/bin/python ml/train_xid.py [date]  -> ml/reports/xid-features-<date>.json
-#                                                       and ml/reports/oof_Axid.parquet
+#   ~/thesis/venv-ml/bin/python ml/blackwell/train_xid.py [date]  -> ml/blackwell/reports/xid-features-<date>.json
+#                                                       and ml/blackwell/reports/oof_Axid.parquet
 # A+xid and B2+xid are the reference variants from 2026-11-25.
 
 import datetime, json, os, sys

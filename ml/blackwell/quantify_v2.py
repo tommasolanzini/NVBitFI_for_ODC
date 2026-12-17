@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Quantification, second round (2026-11-25). Same input and estimators as ml/quantify.py
+# Quantification, second round (2026-11-25). Same input and estimators as ml/blackwell/quantify.py
 # (out-of-fold posteriors of A+xid), four experiments:
 #   1. calibration learning curve: calibration subsampled to 25/50/100 % (runs for the run
 #      split, sites for the site split), physical scenario, N = 1000; fit TV = a + b / sqrt(n)
@@ -11,8 +11,8 @@
 #   4. bootstrap that resamples events, calibration runs and sites together: real coverage of
 #      the 95 % intervals (site split, physical with site weights)
 #
-#   OMP_NUM_THREADS=1 ~/thesis/venv-ml/bin/python ml/quantify_v2.py [date]
-#       -> ml/reports/quantify-v2-<date>.json
+#   OMP_NUM_THREADS=1 ~/thesis/venv-ml/bin/python ml/blackwell/quantify_v2.py [date]
+#       -> ml/blackwell/reports/quantify-v2-<date>.json
 
 import datetime, json, multiprocessing as mp, os, sys
 import numpy as np

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Stage-1 GBDT on the v2 pilot dataset (ml/build_dataset_v2.py), with the folds, seed and
-# parameters of ml/train_gbdt.py and the reference variants of 2026-11-25:
+# Stage-1 GBDT on the v2 pilot dataset (ml/blackwell/build_dataset_v2.py), with the folds, seed and
+# parameters of ml/blackwell/train_gbdt.py and the reference variants of 2026-11-25:
 #
 #   A+xid      v1 features (f_, no f_v2_) + workload one-hot
 #   B2+xid     v1 features without B2_DROP and without the workload one-hot
@@ -9,8 +9,8 @@
 #
 # The first two isolate the effect of the workloads, the last two add the signatures.
 #
-#   ~/thesis/venv-ml/bin/python ml/train_v2.py [date] -> ml/reports/train-v2-<date>.json,
-#       ml/reports/oof_v2_<variant>.parquet (A+xid and A+xid+v2: input of the quantification)
+#   ~/thesis/venv-ml/bin/python ml/blackwell/train_v2.py [date] -> ml/blackwell/reports/train-v2-<date>.json,
+#       ml/blackwell/reports/oof_v2_<variant>.parquet (A+xid and A+xid+v2: input of the quantification)
 
 import datetime, json, os, sys
 import numpy as np
@@ -18,10 +18,11 @@ import pandas as pd
 from sklearn.model_selection import StratifiedGroupKFold
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ML = os.path.dirname(HERE)  # ml/
 sys.path.insert(0, HERE)
 import train_gbdt as T  # noqa: E402
 
-DATA = os.environ.get("STAGE1_V2", os.path.join(HERE, "data/stage1_v2.parquet"))
+DATA = os.environ.get("STAGE1_V2", os.path.join(ML, "data/stage1_v2.parquet"))
 TAG = os.environ.get("V2_TAG", "") # suffix of the outputs, e.g. "-full" for the full campaign
 MIN_ROWS = 10 # a class enters training with at least this many visible rows and 2 sites
 OOF_VARIANTS = ("A+xid", "A+xid+v2", "A+xid+v2+cd")

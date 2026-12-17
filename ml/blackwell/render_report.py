@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Tables of the stage-1 baseline report, from ml/reports/baseline-<date>.json.
+# Tables of the stage-1 baseline report, from ml/blackwell/reports/baseline-<date>.json.
 #
-#   ~/thesis/venv-ml/bin/python ml/render_report.py <date>   -> ml/reports/baseline-<date>-tables.md
+#   ~/thesis/venv-ml/bin/python ml/blackwell/render_report.py <date>   -> ml/blackwell/reports/baseline-<date>-tables.md
 #
 # The commented report (baseline-<date>.md) is written by hand from these tables.
 

@@ -4,7 +4,7 @@
 # calibration rows per (workload, outcome) cell, i.e. ~300 visible rows. The pilot runs count
 # (--reuse-pilot): same workload binaries and injector sources as the pilot (checked on
 # 2026-11-29), so the campaign only adds new runs with new seeds.
-# No coredump: under NVBit the driver disables it (P7, ml/reports/pilot-v2-2026-11-27.md), and
+# No coredump: under NVBit the driver disables it (P7, ml/blackwell/reports/pilot-v2-2026-11-27.md), and
 # its stderr message would change the outcome classification, so the coredump variables are
 # removed from the environment of every run.
 #
@@ -536,7 +536,7 @@ def session(a):
 		else:
 			with open(marker, "w") as f:
 				f.write("%s session %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), name))
-			print("interim SDC analysis done: logs/interim-sdc-*, ml/reports/*-interim*")
+			print("interim SDC analysis done: logs/interim-sdc-*, ml/blackwell/reports/*-interim*")
 	return rc
 
 

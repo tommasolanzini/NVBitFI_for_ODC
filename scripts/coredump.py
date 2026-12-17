@@ -9,7 +9,7 @@
 # The CUDA driver writes a core when a kernel raises an exception. The lightweight core has
 # no memory dumps (global, shared, local); it keeps the exception, the PCs and the registers
 # of the faulting warp. Everything read here is also available under the beam, so it can feed
-# features (built in ml/build_dataset_v2.py; here only the raw quantities).
+# features (built in ml/blackwell/build_dataset_v2.py; here only the raw quantities).
 #
 #   env(run_dir)            environment variables that enable the core for one run
 #   collect(run_dir)        reads the core with cuda-gdb, returns a dict, deletes the core

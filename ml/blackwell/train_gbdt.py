@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # Stage-1 diagnostic baseline: LightGBM multiclass on ml/data/stage1_v0.parquet.
 #
-#   ~/thesis/venv-ml/bin/python ml/train_gbdt.py [date]
+#   ~/thesis/venv-ml/bin/python ml/blackwell/train_gbdt.py [date]
 #
 # Variant A (operational): all f_ + fw_ features, StratifiedGroupKFold by static site.
 # Variant B (physics test): no fw_ and no workload-revealing f_, StratifiedGroupKFold by
 #   site and leave-one-workload-out (LOWO) on the classes present in >= 2 workloads.
-# Writes ml/reports/baseline-<date>.md, ml/reports/oof_A.parquet (out-of-fold
-# probabilities) and ml/reports/baseline-<date>.json (all numbers of the report).
+# Writes ml/blackwell/reports/baseline-<date>.md, ml/blackwell/reports/oof_A.parquet (out-of-fold
+# probabilities) and ml/blackwell/reports/baseline-<date>.json (all numbers of the report).
 # Near-default hyperparameters, balanced class weights, early stopping on a site-grouped
 # part of each training fold. No tuning: it is a diagnostic baseline.
 
@@ -20,7 +20,8 @@ from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
 from sklearn.model_selection import StratifiedGroupKFold
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "data/stage1_v0.parquet")
+ML = os.path.dirname(HERE)  # ml/
+DATA = os.path.join(ML, "data/stage1_v0.parquet")
 REPORTS = os.path.join(HERE, "reports")
 SEED = 0
 N_FOLDS = 5
@@ -174,7 +175,7 @@ def main():
 	classes = sorted(tr.label.unique())
 	k = len(classes)
 	cidx = {c: i for i, c in enumerate(classes)}
-	# Xid-detail features (ml/xid_features.py) are evaluated separately by ml/train_xid.py
+	# Xid-detail features (ml/blackwell/xid_features.py) are evaluated separately by ml/blackwell/train_xid.py
 	f_all = [c for c in tr.columns if c.startswith("f_") and not c.startswith(("f_xid13_", "f_xid31_"))]
 	fw = [c for c in tr.columns if c.startswith("fw_")]
 	feats_A = f_all + fw

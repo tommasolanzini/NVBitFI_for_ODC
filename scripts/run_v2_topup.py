@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Top-up campaign of the v2 register cells (decision of 2026-11-30, after phase 1 of the full
-# campaign; ml/reports/split-comparison-2026-11-30.md: the bottleneck is the coverage of the
+# campaign; ml/blackwell/reports/split-comparison-2026-11-30.md: the bottleneck is the coverage of the
 # high-liveness sites, not the split).
 #
 #   run_v2_topup.py plan [--design pps|fixed] [--target 20] [--cover 0.9] [--force]

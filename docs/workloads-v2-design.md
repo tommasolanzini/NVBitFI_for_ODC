@@ -2,9 +2,9 @@
 
 Status: design only, 2026-11-25. No code yet. Written for review.
 
-Sources of the requirements: `ml/reports/baseline-2026-11-24.md` (Orin requirements 1-14),
-`ml/reports/xid-features-2026-11-25.md`, `ml/reports/quantify-2026-11-25.md`,
-`ml/reports/quantify-v2-2026-11-25.md` (requirements 15-19).
+Sources of the requirements: `ml/blackwell/reports/baseline-2026-11-24.md` (Orin requirements 1-14),
+`ml/blackwell/reports/xid-features-2026-11-25.md`, `ml/blackwell/reports/quantify-2026-11-25.md`,
+`ml/blackwell/reports/quantify-v2-2026-11-25.md` (requirements 15-19).
 
 Notation: "class" = stage-1 label of `ml/label_map.yaml` (fp32, fp64, fp16, tc, sfu, int, move,
 ld_data, ld_const, pr, ur, up, addr, mem_global, mem_shared). "Cell" = (workload, class) or
@@ -273,7 +273,7 @@ product). For W1, W2 and the conv layers of W3:
 - **Result (2026-11-29): 3 fails.** With NVBit loaded (`LD_PRELOAD` of any NVBit tool) the driver
   disables the coredump ("CUDA coredump is not supported with other developer tools"). S11 is
   dropped: no coredump feature, and the coredump stays off in FI campaigns (the driver message on
-  stderr would change the outcome classification). See ml/reports/pilot-v2-2026-11-27.md, P7.
+  stderr would change the outcome classification). See ml/blackwell/reports/pilot-v2-2026-11-27.md, P7.
 
 ## 4. Changes to the injector and tools
 
@@ -288,7 +288,7 @@ product). For W1, W2 and the conv layers of W3:
 | T7 | **rf_allocation, kernel durations, liveness redone** | `scripts/run_ncu.py`, `run_liveness.py`, `rf_allocation.md` | New kernels, and the counters change the register count. On Orin, ncu for L4T **(verify version for CUDA 11.4)**. |
 | T8 | **Driver: passes, recovery run, outcome** | `run_one_injection.py` | New fields per pass: wrong/correct, S1-S5, S9-S10. Persistence class (S7). Recovery run after a crash, without the tool. Timeout = (1 + passes) x golden x margin. |
 | T9 | **Harness PC tags** | workload build | List of the PCs of harness instructions (counters, ABFT extra row/column) per binary, from `cuobjdump`, for the labels. |
-| T10 | **Signature features** | `ml/build_dataset.py` | New f_ groups: sentinel, input checksum, canary, per-stage, counters, ABFT, persistence, last kernel. Plus nvgpu parsing (section 8). |
+| T10 | **Signature features** | `ml/blackwell/build_dataset.py` | New f_ groups: sentinel, input checksum, canary, per-stage, counters, ABFT, persistence, last kernel. Plus nvgpu parsing (section 8). |
 
 T1 is the only change that touches the selection logic. All gates of v1 must pass again after it
 (`make -C tests check`, DUMMY=1 and DUMMY=2 gates).
@@ -382,7 +382,7 @@ weeks.
 | Memory | LPDDR5 shared by CPU and GPU (no VRAM, no PCIe copy) | cudaMemcpy is a copy inside the same DRAM. "mem_global" = LPDDR5, also exposed through the CPU side. S2/S5 can read buffers with no copy | Allocation through the harness; pinned or managed memory for the checks, decided in the bring-up |
 | L2 / shared per SM | Different sizes from GB207 **(verify with deviceQuery)** | Physical weights, mode u sampling (`sharedMemPerMultiprocessor`, reserved per block) | Recompute; repeat `tests/shm_probe` |
 | Instructions | Ampere: LDGSTS (cp.async), LDSM; the memory descriptor `desc[URn]` and LDCU may be absent or different **(verify)** | `tests/desc_probe` results do not transfer; ur labels (descriptor in ur) | Repeat desc_probe if the descriptor exists |
-| Error messages | nvgpu driver, not the "NVRM: Xid" messages of the dGPU driver: different text for MMU faults and SM exceptions **(verify)** | `ml/xid_features.py`, `run_one_injection.py` dmesg parser | Bring-up step 2: a probe workload that triggers each known fault (out of range, misaligned, illegal instruction, invalid address space, MMU fault read/write, hang); collect the text; map to the neutral categories mmu_fault / sm_exception / channel_stopped; check the fault-address granularity (Orin requirement 13) |
+| Error messages | nvgpu driver, not the "NVRM: Xid" messages of the dGPU driver: different text for MMU faults and SM exceptions **(verify)** | `ml/blackwell/xid_features.py`, `run_one_injection.py` dmesg parser | Bring-up step 2: a probe workload that triggers each known fault (out of range, misaligned, illegal instruction, invalid address space, MMU fault read/write, hang); collect the text; map to the neutral categories mmu_fault / sm_exception / channel_stopped; check the fault-address granularity (Orin requirement 13) |
 | Telemetry | No NVML / nvidia-smi RAS on Jetson; tegrastats **(verify what the module exposes, e.g. DRAM ECC)** | The RAS stage (stage 0/3) has fewer sources on Orin | Out of scope here; listed for the beam plan |
 | Host | ARM CPU in the same SoC | Slower NVBit start-up **(measure)**. **In the beam the CPU is irradiated too**: the harness (golden compare, CRCs) can be corrupted | Write raw data (outputs, counters, CRCs) and redo the classification offline on another machine; watchdog and remote power cycle |
 

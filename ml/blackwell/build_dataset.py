@@ -2,14 +2,14 @@
 # Stage-1 dataset: one row per visible run (SDC, crash, timeout), features observable
 # without the injection record. No GPU.
 #
-#   ~/thesis/venv-ml/bin/python ml/build_dataset.py [runs.csv] [out.parquet]
+#   ~/thesis/venv-ml/bin/python ml/blackwell/build_dataset.py [runs.csv] [out.parquet]
 #
 # Input: logs/final-2026-11-05/dataset/runs.csv (scripts/export_dataset.py) and the
 # per-run output files. Labels and selection: ml/label_map.yaml through ml/labels.py.
 #
 # Column prefixes:
 #   f_     observable features (outcome, CUDA error, Xid, output signature, geometry);
-#          f_xid13_* / f_xid31_*: details of the Xid messages (ml/xid_features.py)
+#          f_xid13_* / f_xid31_*: details of the Xid messages (ml/blackwell/xid_features.py)
 #   fw_    workload one-hot and size: the trainer runs with and without them
 #   meta_  metadata for labels, splits and analysis; NEVER an input
 #   label, split, trainable
@@ -23,13 +23,15 @@ import pandas as pd
 from scipy import ndimage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+ML = os.path.dirname(HERE)  # ml/
+ROOT = os.path.dirname(ML)
 sys.path.insert(0, HERE)
+sys.path.insert(0, ML)  # labels
 import labels  # noqa: E402
 import xid_features  # noqa: E402
 
 RUNS = os.path.join(ROOT, "logs/final-2026-11-05/dataset/runs.csv")
-OUT = os.path.join(HERE, "data/stage1_v0.parquet")
+OUT = os.path.join(ML, "data/stage1_v0.parquet")
 V1 = os.path.join(ROOT, "logs/final-v1-2026-11-03-gemm")
 FINAL = os.path.join(ROOT, "logs/final-2026-11-05")
 APPS = os.path.join(ROOT, "test-apps")

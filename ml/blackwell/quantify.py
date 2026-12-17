@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Quantification: estimate the class PROPORTIONS of a set of events (a beam campaign) from
-# the out-of-fold probabilities of the A+xid model (ml/reports/oof_Axid.parquet, written by
-# ml/train_xid.py). CPU only, no retraining.
+# the out-of-fold probabilities of the A+xid model (ml/blackwell/reports/oof_Axid.parquet, written by
+# ml/blackwell/train_xid.py). CPU only, no retraining.
 #
 # Fake beam campaigns per workload, separately for SDC and crash/timeout events: N events
 # drawn from the single-bit visible runs of the small app with known class proportions
@@ -13,12 +13,12 @@
 #   PRIOR reference without a classifier: the class shares of the FI calibration runs
 #   EM    Saerens, Latinne & Decaestecker (2002), on posteriors calibrated by a multinomial
 #         logistic regression on the log-probabilities
-# The posteriors are out-of-fold (site-grouped folds of ml/train_gbdt.py). The rows of each
+# The posteriors are out-of-fold (site-grouped folds of ml/blackwell/train_gbdt.py). The rows of each
 # (app, outcome) are split at random, half of each class, into a calibration half (confusion
 # matrices, calibrator, training prior) and a pool the campaign events are drawn from (with
 # replacement): the beam hits the same program, so the same static sites, as the FI runs.
 #
-#   ~/thesis/venv-ml/bin/python ml/quantify.py [date]  -> ml/reports/quantify-<date>.json
+#   ~/thesis/venv-ml/bin/python ml/blackwell/quantify.py [date]  -> ml/blackwell/reports/quantify-<date>.json
 
 import csv, datetime, json, os, sys, warnings
 import numpy as np
@@ -27,8 +27,10 @@ from scipy.optimize import nnls
 from sklearn.linear_model import LogisticRegression
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+ML = os.path.dirname(HERE)  # ml/
+ROOT = os.path.dirname(ML)
 sys.path.insert(0, HERE)
+sys.path.insert(0, ML)  # labels
 import labels as L  # noqa: E402
 
 REPORTS = os.path.join(HERE, "reports")
