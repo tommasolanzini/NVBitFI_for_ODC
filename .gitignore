@@ -42,3 +42,4 @@ test-apps/*/stderr.txt
 # GPU core dumps and probe outputs
 core.*
 tests/coredump_probe/out-*/
+thesis_out/
