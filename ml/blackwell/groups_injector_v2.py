@@ -329,12 +329,12 @@ def main():
 		for k, v in classify(o, {c: [c] for c in classes}).items()}
 	path = os.path.join(REP, OUT + ".json")
 	if "--reuse-quant" in sys.argv:
-		J["quant_raw"] = json.load(open(path))["quant_raw"]
+		J["quant_raw"] = json.load(open(path, encoding="utf-8"))["quant_raw"]
 	else:
 		J["quant_raw"] = quantify()
-	J["quantification"] = quant_view(J["quant_raw"], json.load(open(os.path.join(REP, REF_JSON))))
-	json.dump(J, open(path, "w"), indent=1, default=float)
-	open(os.path.join(P.REPORTS_MD, OUT + ".md"), "w").write(report(J))
+	J["quantification"] = quant_view(J["quant_raw"], json.load(open(os.path.join(REP, REF_JSON), encoding="utf-8")))
+	json.dump(J, open(path, "w", encoding="utf-8"), indent=1, default=float)
+	open(os.path.join(P.REPORTS_MD, OUT + ".md"), "w", encoding="utf-8").write(report(J))
 	print("->", path, "check fine TV:", J["quantification"]["check_max_abs_diff_fine_tv"])
 
 

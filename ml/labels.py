@@ -23,7 +23,7 @@ if HERE not in sys.path:
 import paths as P  # noqa: E402
 RUNS = P.logs("final-2026-11-05", "dataset", "runs.csv")
 
-with open(os.path.join(HERE, "label_map.yaml")) as f:
+with open(os.path.join(HERE, "label_map.yaml"), encoding="utf-8") as f:
 	MAP = yaml.safe_load(f)
 
 OPCODE = {}
@@ -78,7 +78,7 @@ def trainable(cls):
 def main():
 	path = sys.argv[1] if len(sys.argv) > 1 else RUNS
 	counts, unmapped = collections.Counter(), collections.Counter()
-	for r in csv.DictReader(open(path)):
+	for r in csv.DictReader(open(path, encoding="utf-8")):
 		if not select(r):
 			continue
 		c = label(r)

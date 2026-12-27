@@ -325,7 +325,7 @@ def main():
 	date = sys.argv[1] if len(sys.argv) > 1 else datetime.date.today().isoformat()
 	o = load()
 	classes = [c[2:] for c in o.columns if c.startswith("p_")]
-	phys = Q.physical(json.load(open(Q.COV)), Q._runs_by_app())
+	phys = Q.physical(json.load(open(Q.COV, encoding="utf-8")), Q._runs_by_app())
 	cells = [cell_data(o, app, sdc, classes) for app in Q.APPS for sdc in OC_FLAGS]
 	R = {"date": date, "oc": os.environ.get("QV2_OC", "all"), "n": N, "reps": REPS, "splits": N_SPLITS, "fracs": FRACS, "groups": GROUPS, "groups_crash": GROUPS_CRASH, "cal_cap": CAL_CAP, "boot": BOOT,
 		"cells": {}, "coverage": {}}
@@ -350,7 +350,7 @@ def main():
 				"per_class": np.mean(np.array(x["hit"]).reshape(-1, len(R["cells"][key]["support"])), 0).tolist()}
 				for name, x in v.items()}
 			print("coverage", key, {n: round(x["coverage"], 2) for n, x in R["coverage"][key].items()}, flush=True)
-	json.dump(R, open(os.path.join(Q.REPORTS, "quantify-v2%s-%s.json" % (TAG, date)), "w"), indent=1)
+	json.dump(R, open(os.path.join(Q.REPORTS, "quantify-v2%s-%s.json" % (TAG, date)), "w", encoding="utf-8"), indent=1)
 
 
 if __name__ == "__main__":

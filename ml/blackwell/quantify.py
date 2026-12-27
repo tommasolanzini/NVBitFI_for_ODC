@@ -72,7 +72,7 @@ def _runs_by_app():
 	"""Single-bit runs of the small apps with any outcome (Masked included): label, outcome,
 	group, liveness weight, dynamic instructions of the group."""
 	rows = []
-	for r in csv.DictReader(open(L.RUNS)):
+	for r in csv.DictReader(open(L.RUNS, encoding="utf-8")):
 		if r["app"] not in APPS or r["fault_model"] != "single_bit" or r["valid_for_rates"] != "1":
 			continue
 		if any(L._matches(r, e) for e in L.MAP["selection"]["exclude"]):
@@ -272,7 +272,7 @@ def main():
 	date = sys.argv[1] if len(sys.argv) > 1 else datetime.date.today().isoformat()
 	oof = pd.read_parquet(OOF)
 	all_classes = [c[2:] for c in oof.columns if c.startswith("p_")]
-	cov = json.load(open(COV))
+	cov = json.load(open(COV, encoding="utf-8"))
 	phys = physical(cov, _runs_by_app())
 	rng = np.random.default_rng(SEED)
 	R = {"date": date, "reps": REPS, "ns": NS, "methods": METHODS, "thresholds": THRESHOLDS, "physical": phys,
@@ -355,7 +355,7 @@ def main():
 			print(app, oc, "k=%d" % k, "cond=%.1f" % cell["cond_fine"],
 				{g: v["n_groups"] for g, v in cell["groupings"].items()},
 				{m: round(cell["results"]["physical|1000"]["fine"][m]["tv"][0], 3) for m in METHODS}, flush=True)
-	json.dump(R, open(os.path.join(REPORTS, "quantify-%s.json" % date), "w"), indent=1)
+	json.dump(R, open(os.path.join(REPORTS, "quantify-%s.json" % date), "w", encoding="utf-8"), indent=1)
 
 
 if __name__ == "__main__":

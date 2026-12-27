@@ -61,7 +61,7 @@ def physical_v2(root, allruns):
 	for app in APPS:
 		recs = lr.load("%s/liveness/%s/liveness.jsonl" % (root, app))
 		tpath = "%s/profiles/mem-%s/kernel-timing.json" % (root, app)
-		timing = json.load(open(tpath)) if os.path.isfile(tpath) else {}
+		timing = json.load(open(tpath, encoding="utf-8")) if os.path.isfile(tpath) else {}
 		dur = np.array([timing.get(short(r["kernel"]), {}).get("mean_us", 1.0) for r in recs])
 		w = dur / dur.sum()
 		gpr = pr = ur = up = 0.0
@@ -73,11 +73,11 @@ def physical_v2(root, allruns):
 			pr += wi * occ * o["PR"]["share_cycles_all"]
 			ur += wi * occ * o["UR"]["share_cycles_used"]
 			up += wi * occ * o["UP"]["share_cycles_all"]
-		alloc = json.load(open(P.apps_data(app, "golden_alloc.json")))
+		alloc = json.load(open(P.apps_data(app, "golden_alloc.json"), encoding="utf-8"))
 		e = {"GPR": Q.N_SM * Q.GPR_BITS * gpr, "PR": Q.N_SM * Q.PR_BITS * pr, "UR": Q.N_SM * Q.UR_BITS * Q.UR_USED * ur,
 			"UP": Q.N_SM * Q.UP_BITS * up, "global": 8.0 * sum(b["bytes"] + 2 * alloc["canary"] for b in alloc["buffers"])}
 		spath = "%s/profiles/mem-%s/exposure-shared.json" % (root, app)
-		sh = json.load(open(spath)).get("gpu") if os.path.isfile(spath) else None
+		sh = json.load(open(spath, encoding="utf-8")).get("gpu") if os.path.isfile(spath) else None
 		e["shared"] = sh["exposure_bit_s"]["windows"] / sh["exposure_bit_s"]["run_seconds"] if sh else 0.0
 		g = allruns[(allruns.meta_app == app) & (allruns.meta_valid == 1)]
 		reg = g[g.meta_injector == "reg"]
@@ -95,7 +95,7 @@ def physical_v2(root, allruns):
 		# addresses: dynamic address uses (group addr) against GPR writes (group gp), harness
 		# kernels (fi_*) excluded, from the instruction profile
 		n_addr = n_gp = 0
-		for line in open("%s/profiles/reg-%s.txt" % (root, app)):
+		for line in open("%s/profiles/reg-%s.txt" % (root, app), encoding="utf-8"):
 			if "kernel_name" in line and " fi_" not in line.split("kernel_name:")[1][:16]:
 				n_addr += int(line.split(" addr: ")[1].split(",")[0])
 				n_gp += int(line.split(" gp: ")[1].split(",")[0])
@@ -172,7 +172,7 @@ def main():
 				"per_class": np.mean(np.array(x["hit"]).reshape(-1, len(R["cells"][key]["support"])), 0).tolist()}
 				for name, x in v.items()}
 			print("coverage", key, {n: round(x["coverage"], 2) for n, x in R["coverage"][key].items()}, flush=True)
-	json.dump(R, open(os.path.join(Q.REPORTS, "quantify-v2-pilot%s-%s-%s.json" % (Q2.TAG, variant, date)), "w"), indent=1, default=float)
+	json.dump(R, open(os.path.join(Q.REPORTS, "quantify-v2-pilot%s-%s-%s.json" % (Q2.TAG, variant, date)), "w", encoding="utf-8"), indent=1, default=float)
 
 
 if __name__ == "__main__":

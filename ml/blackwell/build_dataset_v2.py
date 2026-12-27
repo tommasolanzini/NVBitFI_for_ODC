@@ -229,13 +229,13 @@ def run_dirs(root):
 	for path in sorted(glob.glob(root + "/dummy0/v2*reg-*/logs/*/results-*.jsonl")):
 		cell = path.split("/dummy0/")[1].split("/")[0]
 		app = path.split("/logs/")[1].split("/")[0]
-		for line in open(path):
+		for line in open(path, encoding="utf-8"):
 			r = json.loads(line)
 			yield r, "%s/dummy0/%s/logs/%s/%s-group%s-model%s-icount%s" % (root, cell, app, app, r["igid"], r.get("bfm", 0), r["icount"]), "reg", cell
 	for path in sorted(glob.glob(root + "/dummy0/v2*mem-*/results-mode*.jsonl")):
 		cell = path.split("/dummy0/")[1].split("/")[0]
 		mode = re.search(r"results-mode(\w)", path).group(1)
-		for line in open(path):
+		for line in open(path, encoding="utf-8"):
 			r = json.loads(line)
 			yield r, "%s/dummy0/%s/runs-mode%s/icount%s" % (root, cell, mode, r["icount"]), "mem", cell
 
@@ -333,7 +333,7 @@ def main():
 		alloc = None
 		for p in (rd + "/alloc.json", P.apps_data(app, "golden_alloc.json")):
 			if os.path.isfile(p):
-				alloc = json.load(open(p))
+				alloc = json.load(open(p, encoding="utf-8"))
 				break
 		injected = bool(r.get("injected")) and r.get("suspended_s", 0) <= 0.5
 		row = {"injector": inj, "group": r.get("group") if inj == "reg" else r.get("structure"), "reg_class": r.get("reg_type", ""),
@@ -386,7 +386,7 @@ def main():
 	json.dump({"source": [P.rel(x) for x in roots], "rows": len(df), "all_runs": len(allruns), "features": feats,
 		"v2_features": [c for c in feats if c.startswith("f_v2_")], "workload_features": [c for c in df.columns if c.startswith("fw_")],
 		"problems": problems, "unmapped": {"|".join(map(str, k)): v for k, v in unmapped.items()},
-		"outcomes": {"%s|%s" % k: v for k, v in outcomes.items()}}, open(dest.replace(".parquet", ".json"), "w"), indent=1)
+		"outcomes": {"%s|%s" % k: v for k, v in outcomes.items()}}, open(dest.replace(".parquet", ".json"), "w", encoding="utf-8"), indent=1)
 	print("%d visible rows (%d runs), %d features (%d v2) -> %s" % (len(df), len(allruns), len(feats), sum(c.startswith("f_v2_") for c in feats), dest))
 	print("unmapped:", unmapped or "none")
 	print("problems:", len(problems), problems[:5])

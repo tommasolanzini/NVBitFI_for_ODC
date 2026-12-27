@@ -58,7 +58,7 @@ def _profile(app):
 	if not fs:
 		return None
 	known = {}
-	for e in json.load(open(fs[0])):
+	for e in json.load(open(fs[0], encoding="utf-8")):
 		if e["kind"] in ("h2d", "d2h"):
 			known[e.get("dst") or e.get("src")] = e["size"]
 	base = {"gemm_n1024": "gemm", "gemm_n2048": "gemm", "cnn_large": "cnn"}.get(app, app)
@@ -134,12 +134,12 @@ def dmesg_index():
 	"""{(campaign is final-v1, cell, icount): dmesg delta} from the result JSONL files."""
 	idx = {}
 	for path in glob.glob(V1 + "/*/results-*.jsonl"):
-		for line in open(path):
+		for line in open(path, encoding="utf-8"):
 			r = json.loads(line)
 			idx[(True, "reg-%s-igid%d-bfm0" % (r["app"], r["igid"]), r["icount"])] = r.get("dmesg") or ""
 	for path in glob.glob(FINAL + "/dummy0/reg-*/logs/*/results-*.jsonl") + glob.glob(FINAL + "/dummy0/mem-*/results-mode*.jsonl"):
 		cell = os.path.relpath(path, FINAL + "/dummy0").split("/")[0]
-		for line in open(path):
+		for line in open(path, encoding="utf-8"):
 			r = json.loads(line)
 			idx[(False, cell, r["icount"])] = r.get("dmesg") or ""
 	return idx

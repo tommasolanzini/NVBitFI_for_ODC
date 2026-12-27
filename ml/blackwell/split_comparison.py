@@ -81,11 +81,11 @@ def load_v1():
 	tr = tr.merge(runs[["run_id", "lw", "bitkey"]], left_on="meta_run_id", right_on="run_id", how="left").drop(columns="run_id")
 	feats = [c for c in tr.columns if c.startswith(("f_", "fw_"))]  # A+xid (ml/blackwell/train_xid.py)
 	site = pd.read_parquet(os.path.join(T.REPORTS, "oof_Axid.parquet"))
-	phys = Q.physical(json.load(open(Q.COV)), Q._runs_by_app())
+	phys = Q.physical(json.load(open(Q.COV, encoding="utf-8")), Q._runs_by_app())
 	# all runs (Masked included) for the coverage, the selection of stage 1 without the outcome
 	import build_dataset as B1
 	allr = []
-	for r in csv.DictReader(open(L.RUNS)):
+	for r in csv.DictReader(open(L.RUNS, encoding="utf-8")):
 		if r["fault_model"] != "single_bit" or r["valid_for_rates"] != "1" or L.split(r) != "train":
 			continue
 		if any(L._matches(r, e) for e in L.MAP["selection"]["exclude"]):
@@ -160,7 +160,7 @@ def coverage(allr):
 # ---------------------------------------------------------------- 2. stage 1
 
 def fit(X, y, k, w):
-	"""T.fit with row weights and a random (not grouped) early-stopping sixth."""
+	"""cv.fit_split of the GBDT with row weights and a random (not grouped) early-stopping sixth."""
 	inner = StratifiedKFold(n_splits=T.INNER_FOLDS, shuffle=True, random_state=T.SEED)
 	with warnings.catch_warnings():
 		warnings.simplefilter("ignore")
@@ -439,7 +439,7 @@ def main():
 		R["variants"][v]["quant"] = summarise(q[v])
 		print(v, {oc: {m: round(x[m]["tv"], 3) for m in QM} for oc, x in R["variants"][v]["quant"].items()}, flush=True)
 	path = os.path.join(T.REPORTS, "split-comparison-%s%s-%s.json" % (camp, Q2.TAG, date))
-	json.dump(R, open(path, "w"), indent=1, default=float)
+	json.dump(R, open(path, "w", encoding="utf-8"), indent=1, default=float)
 	print("->", path)
 
 

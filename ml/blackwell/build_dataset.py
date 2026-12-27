@@ -29,6 +29,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, ML)  # labels
 import labels  # noqa: E402
 import paths as P  # noqa: E402
+from gpu_errors import CUDA_ERRORS, XIDS  # noqa: E402
 import xid_features  # noqa: E402
 
 RUNS = P.logs("final-2026-11-05", "dataset", "runs.csv")
@@ -52,12 +53,6 @@ MATRIX = {"gemm", "cnn"}
 # Binary that holds the code, for the static site (gemm_n1024/n2048 share gemm_large)
 BINARY = {"gemm_n1024": "gemm_large", "gemm_n2048": "gemm_large"}
 
-CUDA_ERRORS = {"an illegal memory access was encountered": "illegal_address",
-	"an illegal instruction was encountered": "illegal_instruction",
-	"misaligned address": "misaligned",
-	"operation not supported on global/shared address space": "unsupported_space"}
-# Execution exceptions, the same in FI and under beam; platform-neutral names
-XIDS = {31: "mmu_fault", 13: "sm_exception", 43: "channel_stopped"}
 PATTERNS = ["single", "row", "column", "block", "scattered"]
 MIN_BLOCK_FILL = 0.5  # as scripts/fp_signature.py
 REL_FLOOR = 1e-10
@@ -326,7 +321,7 @@ def main():
 		"xid_detail_features": xid_features.FEATURES,
 		"meta": [c for c in df.columns if c.startswith("meta_")], "problems": problems,
 		"unmapped": {"|".join(k): v for k, v in unmapped.items()}},
-		open(dest.replace(".parquet", ".json"), "w"), indent=1)
+		open(dest.replace(".parquet", ".json"), "w", encoding="utf-8"), indent=1)
 	print("%d rows, %d features + %d workload -> %s" % (len(df), len(feats), len(wl), dest))
 	print("unmapped:", unmapped or "none")
 	print("problems:", len(problems), problems[:10])

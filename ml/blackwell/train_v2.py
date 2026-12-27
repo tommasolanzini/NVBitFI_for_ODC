@@ -15,12 +15,12 @@
 import datetime, json, os, sys
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import StratifiedGroupKFold
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ML = os.path.dirname(HERE)  # ml/
 sys.path.insert(0, HERE)
-import train_gbdt as T  # noqa: E402
+import train_gbdt as T  # noqa: E402  (puts ml/ in sys.path)
+import cv  # noqa: E402
 
 DATA = os.environ.get("STAGE1_V2", T.P.data("stage1_v2.parquet"))
 TAG = os.environ.get("V2_TAG", "") # suffix of the outputs, e.g. "-full" for the full campaign
@@ -36,7 +36,7 @@ def main():
 	tr = full[full.label.isin(keep)].reset_index(drop=True)
 	classes = sorted(keep)
 	k = len(classes)
-	y = tr.label.map({c: i for i, c in enumerate(classes)}).to_numpy()
+	y = cv.encode(tr.label, classes)
 	groups = tr.meta_site.to_numpy()
 	v1f = [c for c in tr.columns if c.startswith("f_") and not c.startswith(("f_v2_", "f_cd_"))]
 	cdf = [c for c in tr.columns if c.startswith("f_cd_")] # coredump (S11), when the campaign has it
@@ -46,7 +46,7 @@ def main():
 	feats = {"A+xid": v1f + fw, "B2+xid": b2, "A+xid+v2": v1f + fw + v2f, "B2+xid+v2": b2 + v2f}
 	if cdf:
 		feats.update({"A+xid+v2+cd": v1f + fw + v2f + cdf, "B2+xid+v2+cd": b2 + v2f + cdf})
-	splits = list(StratifiedGroupKFold(n_splits=T.N_FOLDS, shuffle=True, random_state=T.SEED).split(tr, y, groups))
+	splits = cv.site_folds(y, groups)
 	R = {"date": date, "rows": len(tr), "dropped_classes": {c: int(cnt[c]) for c in cnt.index if c not in keep},
 		"classes": classes, "rows_per_class": {c: int(cnt[c]) for c in classes}, "sites_per_class": {c: int(sites[c]) for c in classes},
 		"rows_by_outcome_class": {"%s|%s" % (o, c): int(n) for (o, c), n in tr.groupby(["meta_outcome_class_for_rates", "label"]).size().items()},
@@ -79,7 +79,7 @@ def main():
 		sub = tr[mask].reset_index(drop=True)
 		if len(sub):
 			R["shap"][name] = T.shap_importance(m, sub[fs], classes)
-	json.dump(R, open(os.path.join(T.REPORTS, "train-v2%s-%s.json" % (TAG, date)), "w"), indent=1, default=str)
+	json.dump(R, open(os.path.join(T.REPORTS, "train-v2%s-%s.json" % (TAG, date)), "w", encoding="utf-8"), indent=1, default=str)
 
 
 if __name__ == "__main__":

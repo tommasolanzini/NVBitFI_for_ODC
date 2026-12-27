@@ -67,7 +67,7 @@ def class_f1_compare(R):
 
 def main():
 	date = sys.argv[1]
-	R = json.load(open(P.reports("baseline-%s.json" % date)))
+	R = json.load(open(P.reports("baseline-%s.json" % date), encoding="utf-8"))
 	o = []
 	o.append("## Data\n\nTraining (single bit): %d runs, %d classes. MCU test: %d runs. Final model: %d rounds.\n" % (R["rows_train"], len(R["classes"]), R["rows_mcu"], R["final_rounds"]))
 	o.append("| class | runs | SDC | crash+timeout | sites | workloads |\n|---|---|---|---|---|---|")
@@ -118,7 +118,7 @@ def main():
 		o.append("| %s | %d | %.2f | %s |" % (c, v["runs"], v["accuracy"], " | ".join(cells)))
 	o.append("\nAccuracy per fault model: " + ", ".join("%s %.3f" % kv for kv in R["mcu"]["per_model"].items()))
 	o.append("\n### MCU confusion, all\n\n" + cm_table(R["mcu"]["subsets"]["all"]))
-	open(os.path.join(P.REPORTS_MD, "baseline-%s-tables.md" % date), "w").write("\n".join(o) + "\n")
+	open(os.path.join(P.REPORTS_MD, "baseline-%s-tables.md" % date), "w", encoding="utf-8").write("\n".join(o) + "\n")
 
 
 if __name__ == "__main__":

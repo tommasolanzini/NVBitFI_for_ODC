@@ -56,7 +56,7 @@ C_EM, C_PACC = "#2c6fbb", "#e08a1e"
 
 
 def jload(name):
-	return json.load(open(os.path.join(REP, name)))
+	return json.load(open(os.path.join(REP, name), encoding="utf-8"))
 
 
 def tt(s):
@@ -69,7 +69,7 @@ def f3(x, d=3):
 
 
 def write(out, name, text):
-	with open(os.path.join(out, name), "w") as f:
+	with open(os.path.join(out, name), "w", encoding="utf-8") as f:
 		f.write(text)
 	print("->", os.path.join(out, name))
 
@@ -161,7 +161,7 @@ def shap_v1_within(out, refit):
 	"""Centred SHAP inside each outcome subset, final v1 A+xid model (cached)."""
 	cache = os.path.join(out, "cache", "shap_v1_Axid_within.json")
 	if os.path.isfile(cache) and not refit:
-		return json.load(open(cache))
+		return json.load(open(cache, encoding="utf-8"))
 	import shap
 	sys.path.insert(0, HERE)
 	import train_gbdt as T
@@ -190,7 +190,7 @@ def shap_v1_within(out, refit):
 		res["subsets"][name] = {"rows": int(len(idx)), "subset_rows": int(len(sub)),
 			"within": dict(zip(fs, map(float, within))), "plain": dict(zip(fs, map(float, plain)))}
 	os.makedirs(os.path.dirname(cache), exist_ok=True)
-	json.dump(res, open(cache, "w"), indent=1)
+	json.dump(res, open(cache, "w", encoding="utf-8"), indent=1)
 	print("->", cache)
 	return res
 
@@ -341,7 +341,7 @@ def tab_v2_final(out, X):
 def tab_v2_dataset(out):
 	a = pd.read_parquet(os.path.join(DATA, V2_DATA + "_allruns.parquet"))
 	s = pd.read_parquet(os.path.join(DATA, V2_DATA + ".parquet"))
-	meta = json.load(open(os.path.join(DATA, V2_DATA + ".json")))
+	meta = json.load(open(os.path.join(DATA, V2_DATA + ".json"), encoding="utf-8"))
 	assert len(a) == meta["all_runs"] and len(s) == meta["rows"]
 	names = {"pilot-v2": "Pilot", "full-v2": "Full campaign", "topup-v2": "Register top-up"}
 	oc = a.meta_outcome_class_for_rates

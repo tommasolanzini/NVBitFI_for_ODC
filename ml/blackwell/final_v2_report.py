@@ -36,7 +36,7 @@ USELESS = 0.005 # share of the total mean |SHAP| below which a feature "does not
 
 def jload(name):
 	p = os.path.join(REP, name)
-	return json.load(open(p)) if os.path.isfile(p) else None
+	return json.load(open(p, encoding="utf-8")) if os.path.isfile(p) else None
 
 
 def family(f):
@@ -230,7 +230,7 @@ def main():
 	Q[("interim", "A_xid")] = jload("quantify-v2-pilot-interim-A_xid-%s.json" % INTERIM)
 	Q[("interim", "A_xid_v2")] = jload("quantify-v2-pilot-interim-A_xid_v2-%s.json" % INTERIM)
 	V1 = jload("quantify-v2-final-v1-cal150-%s.json" % date)
-	meta = {t: json.load(open(os.path.join(DATA, "stage1_v2_%s.json" % t))) for t in ("pre", "final")}
+	meta = {t: json.load(open(os.path.join(DATA, "stage1_v2_%s.json" % t), encoding="utf-8")) for t in ("pre", "final")}
 	allr = {t: pd.read_parquet(os.path.join(DATA, "stage1_v2_%s_allruns.parquet" % t)) for t in ("pre", "final")}
 	cov = {t: coverage(t) for t in ("pre", "final")}
 	J["coverage"] = cov
@@ -439,12 +439,12 @@ def main():
 		"Logs in `logs/final-v2-%s/`, JSON in `ml/blackwell/reports/{train-v2,quantify-v2-pilot}-{pre,final}-*-%s.json`, "
 		"`quantify-v2-final-v1-cal150-%s.json`, tables of this report in `final-v2-%s.json`.\n" % (date, date, date, date, date))
 	out = os.path.join(P.REPORTS_MD, "final-v2-%s.md" % date)
-	old = open(out).read() if os.path.isfile(out) else ""
+	old = open(out, encoding="utf-8").read() if os.path.isfile(out) else ""
 	text = "\n".join(md)
 	if "<!-- FINDINGS -->" not in old and "## Findings" in old: # keep the findings written by hand
 		text = text.split("## Findings")[0] + "## Findings" + old.split("## Findings", 1)[1].split("## Reproduce")[0] + "## Reproduce" + text.split("## Reproduce", 1)[1]
-	open(out, "w").write(text)
-	json.dump(J, open(os.path.join(REP, "final-v2-%s.json" % date), "w"), indent=1, default=float)
+	open(out, "w", encoding="utf-8").write(text)
+	json.dump(J, open(os.path.join(REP, "final-v2-%s.json" % date), "w", encoding="utf-8"), indent=1, default=float)
 	print("->", out)
 
 

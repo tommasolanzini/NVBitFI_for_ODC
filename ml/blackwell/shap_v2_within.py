@@ -24,7 +24,7 @@ import train_gbdt as T  # noqa: E402
 def main():
 	data, tj, out = sys.argv[1:4]
 	full = pd.read_parquet(data)
-	R = json.load(open(tj))
+	R = json.load(open(tj, encoding="utf-8"))
 	classes = R["classes"]
 	tr = full[full.label.isin(classes)].reset_index(drop=True)
 	y = tr.label.map({c: i for i, c in enumerate(classes)}).to_numpy()
@@ -49,7 +49,7 @@ def main():
 				per_class[c] = sorted(((f, float(v)) for f, v in zip(fs, w) if f.startswith("f_v2_")), key=lambda t: -t[1])[:3]
 		res["subsets"][name] = {"rows": int(len(idx)), "plain": dict(zip(fs, map(float, plain))), "within": dict(zip(fs, map(float, within))),
 			"per_class_top_v2": per_class}
-	json.dump(res, open(out, "w"), indent=1)
+	json.dump(res, open(out, "w", encoding="utf-8"), indent=1)
 	print("->", out)
 
 

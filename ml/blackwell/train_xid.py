@@ -9,11 +9,11 @@
 import datetime, json, os, sys
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import StratifiedGroupKFold
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import train_gbdt as T  # noqa: E402
+import train_gbdt as T  # noqa: E402  (puts ml/ in sys.path)
+import cv  # noqa: E402
 import xid_features as XF  # noqa: E402
 
 FOCUS = ["int", "ld_const", "ld_data", "addr", "move", "mem_global", "ur"]
@@ -32,7 +32,7 @@ def main():
 	tr = full[(full.split == "train") & (full.trainable == 1)].reset_index(drop=True)
 	classes = sorted(tr.label.unique())
 	k = len(classes)
-	y = tr.label.map({c: i for i, c in enumerate(classes)}).to_numpy()
+	y = cv.encode(tr.label, classes)
 	groups = tr.meta_site.to_numpy()
 	xid = list(XF.FEATURES)
 	f_all = [c for c in tr.columns if c.startswith("f_") and c not in xid]
@@ -40,7 +40,7 @@ def main():
 	feats = {"A": f_all + fw, "B2": [c for c in f_all if c not in T.B2_DROP]}
 	feats["A+xid"] = feats["A"] + xid
 	feats["B2+xid"] = feats["B2"] + xid
-	splits = list(StratifiedGroupKFold(n_splits=T.N_FOLDS, shuffle=True, random_state=T.SEED).split(tr, y, groups))
+	splits = cv.site_folds(y, groups)
 	R = {"date": date, "rows_train": len(tr), "classes": classes, "xid_features": xid, "variants": {}}
 	cm = crash_rows(tr)
 	preds = {}
@@ -89,7 +89,7 @@ def main():
 	R["distribution"] = dist
 	R["coverage_by_app"] = {a: {"crash": int(len(g)), "addr_test": int(g.f_xid31_low23_in_buf.notna().sum()), "xid31_addr": int(g.f_xid31_read.notna().sum())}
 		for a, g in cr.groupby("meta_app")}
-	json.dump(R, open(os.path.join(T.REPORTS, "xid-features-%s.json" % date), "w"), indent=1, default=str)
+	json.dump(R, open(os.path.join(T.REPORTS, "xid-features-%s.json" % date), "w", encoding="utf-8"), indent=1, default=str)
 
 
 if __name__ == "__main__":

@@ -18,8 +18,8 @@
 #   M1  M0 + f_bb_: black box = signature of the row (board, against the golden), harness.json
 #       (crash block, pass-1 snapshot), output_*/wrong-* files + alloc.json (sentinel: written or
 #       not), and the MMU fault address against alloc.json (the only address observed)
-# Both with and without fw_. Training as ml/blackwell/train_gbdt.py (same PARAMS, SEED, balanced class
-# weights, early stopping on a site-grouped sixth of the training fold); StratifiedGroupKFold(5)
+# Both with and without fw_. Training with ml/cv.py and ml/gbdt.py, as the Blackwell scripts (same
+# PARAMS, SEED, balanced class weights, early stopping on a site-grouped sixth of the training fold); StratifiedGroupKFold(5)
 # by site, the same folds for M0 and M1 (paired comparison); site bootstrap on the OOF predictions.
 #
 # Outputs: ml/orin/reports/orin-blackbox-prelim.md and .json; <cache>/orin_blackbox_features.parquet
@@ -34,11 +34,11 @@ HERE = Path(__file__).resolve().parent  # ml/orin
 ML = HERE.parent
 ROOT = ML.parent
 THESIS = ROOT.parent
-sys.path.insert(0, str(ML))  # labels (through build_dataset)
-sys.path.insert(0, str(ML / "blackwell"))  # train_gbdt, build_dataset
-import train_gbdt as T  # noqa: E402
-import build_dataset as v1  # noqa: E402
-from sklearn.model_selection import StratifiedGroupKFold  # noqa: E402
+sys.path.insert(0, str(ML))
+import cv  # noqa: E402
+import gbdt  # noqa: E402
+from cv import ci  # noqa: E402
+from gpu_errors import CUDA_ERRORS, XIDS  # noqa: E402
 
 DATA = THESIS / "data" / "orin" / "training_datasets"
 CACHE = Path.home() / "thesis-cache" / "orin"
@@ -167,19 +167,19 @@ def base_op(instr):
 
 # ---------------------------------------------------------------- 3. features
 def cuda_cat(err):
-	return v1.CUDA_ERRORS.get(err, "other" if err else "none")
+	return CUDA_ERRORS.get(err, "other" if err else "none")
 
 
 def base_features(r, cats):
 	f = {"f_out_crash": int(r["outcome"] == CRASH), "f_out_timeout": int(r["outcome"] == TIMEOUT), "f_exit_code": float(r.get("exit_code", np.nan))}
 	c = cuda_cat(r.get("cuda_error") or "")
-	for v in list(v1.CUDA_ERRORS.values()) + ["other", "none"]:
+	for v in list(CUDA_ERRORS.values()) + ["other", "none"]:
 		f["f_cuda_" + v] = int(c == v)
 	xids = [int(x) for x in r.get("xids") or []]
-	for num, name in v1.XIDS.items():
+	for num, name in XIDS.items():
 		f["f_xid_" + name] = int(num in xids)
 		f["f_xid_%s_count" % name] = xids.count(num)
-	f["f_xid_other"] = int(any(x not in v1.XIDS for x in xids))
+	f["f_xid_other"] = int(any(x not in XIDS for x in xids))
 	nv = r.get("nvgpu") or {}
 	en = [int(x) for x in nv.get("err_notifier") or []]
 	f["f_nv_err_notifier_n"] = len(en)
@@ -399,7 +399,7 @@ def build_table(rows, cache):
 	for r in sel:
 		hp = r["_dir"] / "harness.json"
 		if hp.is_file():
-			h = json.load(open(hp))
+			h = json.load(open(hp, encoding="utf-8"))
 			harness[id(r)] = h
 			exp_k[r["app"]] = max(exp_k[r["app"]], len((h.get("crash") or {}).get("kernels", [])))
 	for job, jrows in sorted(by_job.items()):
@@ -435,7 +435,7 @@ def build_table(rows, cache):
 			for c in apps:
 				d["fw_wl_" + c] = int(r["app"] == c)
 			alloc_p = r["_dir"] / "alloc.json"
-			alloc = json.load(open(alloc_p)) if alloc_p.is_file() else None
+			alloc = json.load(open(alloc_p, encoding="utf-8")) if alloc_p.is_file() else None
 			d["meta_has_alloc"] = int(alloc is not None)
 			h = harness.get(id(r))
 			p1 = (h.get("passes") or [{}])[0] if h else {}
@@ -508,16 +508,6 @@ def site_table(df, col):
 
 
 # ---------------------------------------------------------------- 4. training and metrics
-def fast_scores(y, p, k, eval_mask):
-	"""macro-F1 over the classes of eval_mask present in y, accuracy; y, p int codes"""
-	cm = np.bincount(y * k + p, minlength=k * k).reshape(k, k)
-	tp, sup, prd = np.diag(cm), cm.sum(1), cm.sum(0)
-	den = sup + prd
-	f1 = np.divide(2 * tp, den, out=np.zeros(k), where=den > 0)
-	pres = (sup > 0) & eval_mask
-	return (float(f1[pres].mean()) if pres.any() else np.nan), float(tp.sum() / max(len(y), 1)), f1, pres
-
-
 class Scorer:
 	def __init__(self, classes, eval_classes, groups):
 		self.classes, self.groups = list(classes), list(groups)
@@ -536,8 +526,8 @@ class Scorer:
 		return np.array([c in eval_classes for c in self.classes])
 
 	def score(self, y, p, emask=None):
-		m, a, f1, pres = fast_scores(self.codes(y), self.codes(p), len(self.classes), self.emask if emask is None else emask)
-		gm, ga, gf1, gpres = fast_scores(self.gcodes(y), self.gcodes(p), len(self.groups), self.gmask)
+		m, a, f1, pres = cv.fast_scores(self.codes(y), self.codes(p), len(self.classes), self.emask if emask is None else emask)
+		gm, ga, gf1, gpres = cv.fast_scores(self.gcodes(y), self.gcodes(p), len(self.groups), self.gmask)
 		return {"n": int(len(y)), "macro_f1": m, "accuracy": a,
 			"f1_per_class": {c: float(f1[i]) for i, c in enumerate(self.classes) if pres[i]},
 			"group_macro_f1": gm, "group_accuracy": ga, "f1_per_group": {g: float(gf1[i]) for i, g in enumerate(self.groups) if gpres[i]}}
@@ -552,31 +542,19 @@ def subset_mask(df, s):
 def bootstrap(df, mask, y, preds, sc, rng, emask):
 	"""Site bootstrap of macro-F1 (class and group) and accuracy: each model and M1 - M0."""
 	idx = np.flatnonzero(mask)
-	sites = df.meta_site.to_numpy()[idx]
-	uniq, inv = np.unique(sites, return_inverse=True)
-	order = np.argsort(inv, kind="stable")
-	bounds = np.searchsorted(inv[order], np.arange(len(uniq) + 1))
-	rows_by_site = [idx[order[bounds[i]:bounds[i + 1]]] for i in range(len(uniq))]
 	yc, yg = sc.codes(y), sc.gcodes(y)
 	pc = {k: sc.codes(v) for k, v in preds.items()}
 	pg = {k: sc.gcodes(v) for k, v in preds.items()}
 	k, kg = len(sc.classes), len(sc.groups)
-	res = collections.defaultdict(list)
-	for _ in range(N_BOOT):
-		pick = rng.integers(0, len(uniq), len(uniq))
-		rr = np.concatenate([rows_by_site[i] for i in pick])
+
+	def stat(rows):
+		rr, res = idx[rows], {}
 		for name in preds:
-			m, a, _, _ = fast_scores(yc[rr], pc[name][rr], k, emask)
-			gm, ga, _, _ = fast_scores(yg[rr], pg[name][rr], kg, sc.gmask)
-			res[(name, "macro_f1")].append(m)
-			res[(name, "accuracy")].append(a)
-			res[(name, "group_macro_f1")].append(gm)
-	return {key: np.array(v) for key, v in res.items()}, len(uniq)
-
-
-def ci(v):
-	v = v[~np.isnan(v)]
-	return [float(np.percentile(v, 2.5)), float(np.percentile(v, 97.5))]
+			m, a, _, _ = cv.fast_scores(yc[rr], pc[name][rr], k, emask)
+			gm, _, _, _ = cv.fast_scores(yg[rr], pg[name][rr], kg, sc.gmask)
+			res[(name, "macro_f1")], res[(name, "accuracy")], res[(name, "group_macro_f1")] = m, a, gm
+		return res
+	return cv.site_bootstrap(stat, df.meta_site.to_numpy()[idx], N_BOOT, rng)
 
 
 def majority_oof(df, splits, groups_too=False):
@@ -593,21 +571,21 @@ def majority_oof(df, splits, groups_too=False):
 
 
 def train_all(df, feats, classes, seed, variants=VARIANTS):
-	y = df.label.map({c: i for i, c in enumerate(classes)}).to_numpy()
+	y = cv.encode(df.label, classes)
 	groups = df.meta_site.to_numpy()
-	splits = list(StratifiedGroupKFold(n_splits=T.N_FOLDS, shuffle=True, random_state=seed).split(df, y, groups))
+	splits = cv.site_folds(y, groups, seed=seed)
 	out = {}
 	for v in variants:
-		p, fold, it = T.cross_val(df, feats[v], classes, splits, groups)
-		out[v] = {"proba": p, "fold": fold, "iters": it, "pred": np.array(classes)[p.argmax(1)]}
+		r = cv.cross_val(gbdt.GBDT, df[feats[v]], y, groups, len(classes), splits)
+		out[v] = {"proba": r.proba, "fold": r.fold, "iters": r.iters, "pred": np.array(classes)[r.proba.argmax(1)]}
 	return splits, out
 
 
 def shap_summary(df, feats, classes, rounds):
-	y = df.label.map({c: i for i, c in enumerate(classes)}).to_numpy()
-	m = T.fit_rounds(df[feats], y, len(classes), rounds)
+	y = cv.encode(df.label, classes)
+	m = gbdt.fit_rounds(df[feats], y, len(classes), rounds)
 	crash = df[df.meta_outcome == "crash"].reset_index(drop=True)
-	s = T.shap_importance(m, crash[feats], classes)
+	s = gbdt.shap_importance(m, crash[feats], classes)
 	tot = sum(v for _, v in s["global"])
 	bb = [(i + 1, f, v) for i, (f, v) in enumerate(s["global"]) if f.startswith("f_bb_")]
 	return {"rounds": rounds, "rows": len(crash), "total_mean_abs": tot, "bb_share": sum(v for _, _, v in bb) / tot if tot else np.nan,
@@ -625,9 +603,9 @@ def job_probe(df, mask, fsets):
 	d = df[mask].reset_index(drop=True).copy()
 	d["label"] = d.meta_job.astype(str)
 	jobs = sorted(d.label.unique())
-	y = d.label.map({c: i for i, c in enumerate(jobs)}).to_numpy()
+	y = cv.encode(d.label, jobs)
 	groups = d.meta_site.to_numpy()
-	splits = list(StratifiedGroupKFold(n_splits=T.N_FOLDS, shuffle=True, random_state=T.SEED).split(d, y, groups))
+	splits = cv.site_folds(y, groups)
 	lab, app = d.label.to_numpy(), d.meta_app.to_numpy()
 	job_app = dict(zip(lab, app))
 	multi = {a for a in set(app) if d.meta_job[d.meta_app == a].nunique() > 1}
@@ -644,16 +622,16 @@ def job_probe(df, mask, fsets):
 		"baseline_majority_within_workload_multi": float((maj_w[mm] == lab[mm]).mean()), "multi_job_workloads": sorted(multi),
 		"rows_multi": int(mm.sum()), "models": {}}
 	for name, fs in fsets.items():
-		p, fold, it = T.cross_val(d, fs, jobs, splits, groups)
-		pred = np.array(jobs)[p.argmax(1)]
+		r = cv.cross_val(gbdt.GBDT, d[fs], y, groups, len(jobs), splits)
+		pred = np.array(jobs)[r.proba.argmax(1)]
 		rec = [float((pred[lab == j] == j).mean()) for j in jobs]
 		pw = {}
 		for a in sorted(multi):
 			k = app == a
 			pw[a] = {"rows": int(k.sum()), "jobs": int(d.meta_job[k].nunique()), "accuracy": float((pred[k] == lab[k]).mean()),
 				"baseline": float((maj_w[k] == lab[k]).mean())}
-		m = T.fit_rounds(d[fs], y, len(jobs), max(int(np.median(it)), 1))
-		sh = T.shap_importance(m, d[fs], jobs)
+		m = gbdt.fit_rounds(d[fs], y, len(jobs), max(int(np.median(r.iters)), 1))
+		sh = gbdt.shap_importance(m, d[fs], jobs)
 		out["models"][name] = {"features": len(fs), "accuracy": float((pred == lab).mean()), "balanced_accuracy": float(np.mean(rec)),
 			"workload_accuracy": float(np.mean([job_app[j] == a for j, a in zip(pred, app)])),
 			"accuracy_multi": float((pred[mm] == lab[mm]).mean()), "per_workload": pw, "shap_top": sh["global"][:6]}
@@ -662,15 +640,15 @@ def job_probe(df, mask, fsets):
 
 def compare(df, feats, variants, pairs, subsets):
 	"""Retrain the class models on df (new StratifiedGroupKFold by site on these rows, seed of
-	train_gbdt.py) and compare with the site bootstrap, as in section 3."""
+	cv.py) and compare with the site bootstrap, as in section 3."""
 	df = df.reset_index(drop=True)
 	classes = sorted(df.label.unique())
 	site_n = df.groupby("label").meta_site.nunique()
 	eval_classes = [c for c in classes if site_n[c] >= MIN_SITES]
-	_, M = train_all(df, feats, classes, T.SEED, variants)
+	_, M = train_all(df, feats, classes, cv.SEED, variants)
 	sc = Scorer(classes, eval_classes, ["GPR", "PR", "UR", "UP", "ADDR"])
 	y, ev = df.label.to_numpy(), df.label.isin(eval_classes).to_numpy()
-	rng = np.random.default_rng(T.SEED)
+	rng = np.random.default_rng(cv.SEED)
 	out = {"rows": len(df), "crash": int((df.meta_outcome == "crash").sum()), "sites": int(df.meta_site.nunique()),
 		"apps": sorted(df.meta_app.unique()), "sites_per_class": {c: int(site_n[c]) for c in classes}, "subsets": {}}
 	seedM = {sd: train_all(df, feats, classes, sd, variants)[1] for sd in EXTRA_SEEDS}
@@ -747,8 +725,8 @@ def write_leak_md(R, add):
 	L = R["leakage_check"]
 	add("## 3b. Leakage check")
 	add("")
-	add("Same features, cache and training settings as above (`fit` of `train_gbdt.py`, StratifiedGroupKFold(5) by site, seed %d); "
-		"the comparisons are retrained on their rows, with new folds, and use the same site bootstrap (%d resamples)." % (T.SEED, N_BOOT))
+	add("Same features, cache and training settings as above (`ml/cv.py`, `ml/gbdt.py`, StratifiedGroupKFold(5) by site, seed %d); "
+		"the comparisons are retrained on their rows, with new folds, and use the same site bootstrap (%d resamples)." % (cv.SEED, N_BOOT))
 	add("")
 	add("### 3b.1 Can the black box tell the job?")
 	add("")
@@ -837,10 +815,10 @@ def write_md(R, path):
 	add("- Environment: Windows, venv `%s`, Python %s; %s. No requirements/lock file in the repo: these are the installed versions." % (
 		R["env"]["venv"], R["env"]["python"], ", ".join("%s %s" % kv for kv in R["env"]["packages"].items())))
 	add("- Repository state (read only, nothing changed): %s" % R["env"]["repo_note"])
-	add("- Reused from `ml/blackwell/train_gbdt.py`: `PARAMS` (lr 0.05, 31 leaves, ...), `SEED` = %d, balanced class weights, early stopping "
-		"(%d rounds) on a site-grouped sixth of the training fold (`fit`), `cross_val`, `fit_rounds`, `shap_importance`. "
-		"From `ml/blackwell/build_dataset.py`: CUDA error categories and Xid names. Prefixes `f_` / `fw_` / `meta_` as there. "
-		"`sampling_weight` is not used (as in `train_gbdt.py`, only class weights)." % (T.SEED, T.EARLY_STOP))
+	add("- Shared with the Blackwell scripts, from `ml/cv.py` and `ml/gbdt.py`: `PARAMS` (lr 0.05, 31 leaves, ...), `SEED` = %d, balanced class weights, early stopping "
+		"(%d rounds) on a site-grouped sixth of the training fold, `cross_val`, `fit_rounds`, `shap_importance`. "
+		"From `ml/gpu_errors.py`: CUDA error categories and Xid names. Prefixes `f_` / `fw_` / `meta_` as in `ml/blackwell/build_dataset.py`. "
+		"`sampling_weight` is not used (only class weights)." % (cv.SEED, gbdt.EARLY_STOP))
 	add("- Data were read from the zips and only the needed files extracted to the cache (jsonl, SASS, and per crash/timeout run "
 		"`alloc.json`, `harness.json`, `stderr.txt`, `output_*.bin`, `wrong-*.bin`).")
 	add("")
@@ -967,9 +945,9 @@ def write_md(R, path):
 	add("")
 	add("Folds: StratifiedGroupKFold(%d), groups = site, seed %d, the same folds for the four models. Metrics on the pooled "
 		"out-of-fold predictions, rows of the classes with ≥ %d sites (sfu reported apart). Group = injector group "
-		"(GPR / PR / UR / UP / ADDR) of the label and of the prediction." % (T.N_FOLDS, T.SEED, MIN_SITES))
+		"(GPR / PR / UR / UP / ADDR) of the label and of the prediction." % (cv.N_FOLDS, cv.SEED, MIN_SITES))
 	add("")
-	add("Sites per class per fold (seed %d): %s" % (T.SEED, "; ".join("%s %s" % (c, v) for c, v in R["fold_sites"].items())))
+	add("Sites per class per fold (seed %d): %s" % (cv.SEED, "; ".join("%s %s" % (c, v) for c, v in R["fold_sites"].items())))
 	add("")
 	add("### 3.1 Macro-F1 and accuracy")
 	add("")
@@ -1007,8 +985,8 @@ def write_md(R, path):
 				fmt(d["accuracy"]["point"]), fmt(d["accuracy"]["ci"][0]), fmt(d["accuracy"]["ci"][1]),
 				fmt(d["group_macro_f1"]["point"]), fmt(d["group_macro_f1"]["ci"][0]), fmt(d["group_macro_f1"]["ci"][1])))
 	add("")
-	add("Other fold seeds (%s, secondary check: the early-stopping split inside `fit` keeps seed %d): Δ macro-F1 M1 − M0." % (
-		", ".join(map(str, EXTRA_SEEDS)), T.SEED))
+	add("Other fold seeds (%s, secondary check: the early-stopping split of `ml/cv.py` keeps seed %d): Δ macro-F1 M1 − M0." % (
+		", ".join(map(str, EXTRA_SEEDS)), cv.SEED))
 	add("")
 	add("| seed | all, no fw | all, fw | crash, no fw | crash, fw |")
 	add("|---|---|---|---|---|")
@@ -1039,7 +1017,7 @@ def write_md(R, path):
 	add("Confusion, crash rows, row-normalised (M0+fw, then M1+fw):")
 	add("")
 	for v in ("M0+fw", "M1+fw"):
-		add(T.fmt_cm(R["confusion_crash"][v]))
+		add(cv.fmt_cm(R["confusion_crash"][v]))
 		add("")
 	add("### 3.4 SHAP of M1 on the crash rows")
 	add("")
@@ -1119,7 +1097,7 @@ def main():
 	rowdiff = abs(R["totals"]["crash"] - EXPECTED_ROWS["crash"]) + abs(R["totals"]["timeout"] - EXPECTED_ROWS["timeout"])
 	if (big or rowdiff > TOLERANCE or R["join"]["rows_without_dir"] or R["join"]["duplicate_keys"]) and not a.force:
 		print("CHECKPOINT: differences from the expected counts, not training:", diffs, rowdiff, R["join"])
-		json.dump(R, open(REPORTS / "orin-blackbox-prelim-checkpoint.json", "w"), indent=1, default=str)
+		json.dump(R, open(REPORTS / "orin-blackbox-prelim-checkpoint.json", "w", encoding="utf-8"), indent=1, default=str)
 		sys.exit(3)
 	print("checkpoint passed; differences:", diffs or "none", "; relabelled", len(checks["relabel"]), flush=True)
 	feat_path = cache / "orin_blackbox_features.parquet"
@@ -1156,7 +1134,7 @@ def main():
 		"M0+fw+snapshot": f0 + bb_snap + fw, "M0+fw+mmu_addr": f0 + bb_addr + fw}
 	R["features"] = {"M0": f0, "black_box": [c for c in f_all if c.startswith("f_bb_")], "fw": fw,
 		"black_box_snapshot": bb_snap, "black_box_mmu_addr": bb_addr}
-	splits, M = train_all(df, feats, classes, T.SEED, VARIANTS + ABLATIONS)
+	splits, M = train_all(df, feats, classes, cv.SEED, VARIANTS + ABLATIONS)
 	print("CV done %.0f s" % (time.time() - t0), flush=True)
 	R["fold_sites"] = {c: [int(df.meta_site.iloc[te][df.label.iloc[te] == c].nunique()) for _, te in splits] for c in classes}
 	R["iters"] = {v: M[v]["iters"] for v in VARIANTS + ABLATIONS}
@@ -1166,7 +1144,7 @@ def main():
 	preds["majority_group"] = majority_oof(df, splits, groups_too=True)
 	ev = df.label.isin(eval_classes).to_numpy()
 	y = df.label.to_numpy()
-	rng = np.random.default_rng(T.SEED)
+	rng = np.random.default_rng(cv.SEED)
 	R["results"] = {}
 	for s in SUBSETS:
 		m = subset_mask(df, s) & ev
@@ -1193,7 +1171,7 @@ def main():
 	R["mmu_near_role"] = {o: df.meta_mmu_near_role[(df.meta_outcome == o) & (df.meta_mmu_near_role != "")].value_counts().to_dict() for o in ("crash", "timeout")}
 	R["mmu_inside_alloc"] = int((df.f_bb_mmu_in_alloc == 1).sum())
 	crash_ev = subset_mask(df, "crash") & ev
-	R["confusion_crash"] = {v: T.metrics(y[crash_ev], M[v]["pred"][crash_ev], eval_classes) for v in ("M0+fw", "M1+fw")}
+	R["confusion_crash"] = {v: cv.metrics(y[crash_ev], M[v]["pred"][crash_ev], eval_classes) for v in ("M0+fw", "M1+fw")}
 	oof = df[[c for c in df.columns if c.startswith("meta_")] + ["label"]].copy()
 	for v in VARIANTS:
 		oof["fold_" + v] = M[v]["fold"]
@@ -1206,8 +1184,8 @@ def main():
 
 	# secondary: other fold seeds
 	R["seed_check"] = {}
-	for sd in (T.SEED,) + EXTRA_SEEDS:
-		if sd == T.SEED:
+	for sd in (cv.SEED,) + EXTRA_SEEDS:
+		if sd == cv.SEED:
 			Ms = M
 		else:
 			_, Ms = train_all(df, feats, classes, sd)
@@ -1283,7 +1261,7 @@ def main():
 		"biased there." % (int(((df.meta_first_kernel_only == 0) & (df.meta_outcome == "crash")).sum()), int((df.meta_outcome == "timeout").sum())),
 		"The site bootstrap resamples whole sites (with their runs) from the OOF predictions; it does not refit the models, so it "
 		"captures the sampling of sites but not the variance of the training; the fold-seed check gives an idea of the latter.",
-		"No tuning; near-default parameters (as `train_gbdt.py`). Early stopping on a site-grouped sixth of each training fold "
+		"No tuning; near-default parameters (`ml/gbdt.py`). Early stopping on a site-grouped sixth of each training fold "
 		"(classes with few sites may be missing from that sixth)."]
 	R["limits"] = [
 		"Timeouts have no black box (no harness.json, no snapshot: the process is killed); only the MMU-address features exist for them.",
@@ -1303,15 +1281,15 @@ def main():
 		"pandas": pd.__version__, "scikit-learn": sklearn.__version__, "pyarrow": pyarrow.__version__, "numpy": np.__version__},
 		"repo_note": REPO_NOTE}
 	R["seconds"] = time.time() - t0
-	json.dump(R, open(REPORTS / "orin-blackbox-prelim.json", "w"), indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
+	json.dump(R, open(REPORTS / "orin-blackbox-prelim.json", "w", encoding="utf-8"), indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
 	write_md(R, REPORTS / "orin-blackbox-prelim.md")
 	print("done in %.0f s" % R["seconds"])
 
 
 REPO_NOTE = ("NVBitFI_for_ODC on branch odc-nvbit18 at 2f1019a, up to date with origin, after the reorganisation of ml/ into "
 	"ml/ (general), ml/blackwell/ and ml/orin/. The `harness.h` of this checkout (test-apps/v2common) has no S11: the S11 `harness.h` and "
-	"`signature.py` were read from the deep-thought clone. This script lives in `ml/orin/` and imports `ml/blackwell/train_gbdt.py` and "
-	"`ml/blackwell/build_dataset.py`.")
+	"`signature.py` were read from the deep-thought clone. This script lives in `ml/orin/` and imports `ml/cv.py`, `ml/gbdt.py` and "
+	"`ml/gpu_errors.py`.")
 
 if __name__ == "__main__":
 	main()

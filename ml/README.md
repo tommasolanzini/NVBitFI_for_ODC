@@ -6,7 +6,7 @@ Classificazione di stadio 1 (classe di manifestazione del guasto) e quantificazi
 
 ```
 ml/
-  labels.py, label_map.yaml   generali: usati per entrambe le GPU
+  labels.py, label_map.yaml, cv.py, gbdt.py, gpu_errors.py, paths.py   generali: usati per entrambe le GPU
   data/                       dataset parquet (ignorati da git), condivisi
   blackwell/                  solo dati Blackwell (sm_120): Xid, dataset v1/v2, campagne del portatile Ubuntu
     reports/
@@ -22,12 +22,15 @@ Generali (`ml/`):
 - `paths.py`: radici dei dati (`DATA`, `REPORTS`, `LOGS`, `APPS_DATA`, `THESIS_OUT`, `REPORTS_MD`), spostabili con `THESIS_DATA`; `python ml/paths.py` le stampa e dice se esistono. Vedi [Dati fuori dal repo](#dati-fuori-dal-repo-thesis_data-windows).
 - `labels.py`: applica `label_map.yaml` (classe dall'opcode o dal gruppo); `python3 ml/labels.py [runs.csv]` stampa i conteggi per classe. Importato anche da `scripts/v2_lists.py` e `scripts/v2_sass_census.py`.
 - `label_map.yaml`: definizione delle classi, regole, selezione e split.
+- `cv.py`: impalcatura della cross-validation, indipendente dal modello (vedi [Cross-validation](#cross-validation-cvpy)).
+- `gbdt.py`: il modello LightGBM per `cv.py` (`GBDT`, `PARAMS`, `EARLY_STOP`), più `fit_rounds` (numero di iterazioni fisso) e `shap_importance`.
+- `gpu_errors.py`: nomi degli errori CUDA e degli Xid usati come feature su entrambe le GPU (`CUDA_ERRORS`, `XIDS`).
 
 Blackwell (`ml/blackwell/`):
 - `build_dataset.py`: dataset v1 (`ml/data/stage1_v0.parquet`) dai log delle campagne v1 e dai messaggi Xid.
 - `build_dataset_v2.py`: dataset v2 (`ml/data/stage1_v2*.parquet`) dai log pilot/full/top-up, con le firme v2.
 - `xid_features.py`: feature dai dettagli dei messaggi Xid 13 e 31 (modulo, senza main).
-- `train_gbdt.py`: baseline LightGBM su v1 (varianti A e B, LOWO); contiene anche le funzioni GBDT riusate dagli altri script (`PARAMS`, `fit`, `cross_val`, `metrics`, `shap_importance`).
+- `train_gbdt.py`: baseline LightGBM su v1 (varianti A e B, LOWO); contiene anche le tabelle per sottoinsieme SDC/crash riusate da `train_xid.py` e `train_v2.py`, e riesporta i nomi di `cv.py` e `gbdt.py` (`T.PARAMS`, `T.metrics`, ...).
 - `train_xid.py`: A contro A+xid e B2 contro B2+xid; scrive `reports/oof_Axid.parquet`.
 - `train_v2.py`: GBDT sul dataset v2 (variabili d'ambiente `STAGE1_V2`, `V2_TAG`).
 - `shap_v2_within.py`: SHAP dentro ogni sottoinsieme di outcome del v2.
@@ -41,6 +44,25 @@ Blackwell (`ml/blackwell/`):
 Orin (`ml/orin/`):
 - `orin_blackbox_prelim.py`: analisi preliminare della scatola nera (S11) sui crash Orin, M0 contro M1, con il controllo di leakage; report in `orin/reports/orin-blackbox-prelim.{md,json}`, parquet nella cache `~/thesis-cache/orin`.
 
+## Cross-validation (cv.py)
+
+`cv.cross_val(model_factory, X, y, groups, k, folds=None)` fa tutto tranne il modello:
+
+- fold esterni per sito (`site_folds`: `StratifiedGroupKFold`, 5 fold, seed 0);
+- dentro ogni fold di training, un sesto dei siti tenuto da parte per l'early stopping (`inner_split`), lo stesso per ogni modello;
+- pesi di classe bilanciati (`balanced_weights`), calcolati a parte su fit e siti tenuti da parte;
+- probabilità out-of-fold.
+
+`model_factory(k)` restituisce un oggetto con `fit(X, y, w, X_val, y_val, w_val)` e `predict_proba(X)`; `best_iteration` è facoltativo. `y` contiene i codici 0..k-1 (`encode`), `X` è un DataFrame.
+
+```python
+r = cv.cross_val(gbdt.GBDT, d[feats], cv.encode(d.label, classes), d.meta_site.to_numpy(), len(classes))
+r.proba, r.fold, r.iters    # OOF, fold di test di ogni riga, iterazioni scelte
+r.models, r.splits          # modelli e Split(fit, val, test) di ogni fold: val serve per calibrare senza toccare il test
+```
+
+Ci sono anche le metriche (`metrics`: macro-F1, accuracy, F1 per classe, confusione; `fast_scores` per il bootstrap) e il bootstrap per sito (`site_bootstrap`, `ci`): le differenze tra modelli sono appaiate se la funzione passata li valuta sugli stessi ricampionamenti. I modelli non vengono riaddestrati.
+
 ## Come si lancia
 
 Dalla radice del repo, come file (non è un package):
@@ -52,7 +74,7 @@ scripts/v2_final.sh            # driver completo del v2 (dataset, training, SHAP
 python ml/orin/orin_blackbox_prelim.py --date AAAA-MM-GG [--data DIR] [--cache DIR] [--force]
 ```
 
-Ogni script mette in `sys.path` la propria cartella e `ml/`, per importare `labels` e `paths`. `ml/orin/orin_blackbox_prelim.py` aggiunge anche `ml/blackwell/`. I percorsi dei dati vengono da `ml/paths.py`: senza `THESIS_DATA` sono `ml/data/`, `ml/blackwell/reports/`, `logs/`, `test-apps/` e `thesis_out/` del repo, come prima. I report markdown tracciati (`*.md` scritti da `render_report.py`, `final_v2_report.py`, `groups_injector_v2.py`) vanno sempre in `ml/blackwell/reports/` del repo (`REPORTS_MD`), anche con `THESIS_DATA`, così `git diff` li controlla. `ml/orin/` non usa ancora `paths.py`.
+Ogni script mette in `sys.path` la propria cartella e `ml/`, per importare i moduli generali. `ml/orin/` non importa niente da `ml/blackwell/`. I percorsi dei dati vengono da `ml/paths.py`: senza `THESIS_DATA` sono `ml/data/`, `ml/blackwell/reports/`, `logs/`, `test-apps/` e `thesis_out/` del repo, come prima. I report markdown tracciati (`*.md` scritti da `render_report.py`, `final_v2_report.py`, `groups_injector_v2.py`) vanno sempre in `ml/blackwell/reports/` del repo (`REPORTS_MD`), anche con `THESIS_DATA`, così `git diff` li controlla. `ml/orin/` non usa ancora `paths.py`.
 
 ## Dati fuori dal repo (THESIS_DATA, Windows)
 
@@ -71,7 +93,7 @@ tar -xzf blackwell-data-AAAA-MM-GG.tar.gz -C $D      # tar.exe di Windows 10+
 $env:THESIS_DATA = $D; $env:PYTHONUTF8 = "1"          # anche nella shell aperta
 ```
 
-`PYTHONUTF8=1` serve perché gli script aprono i file senza `encoding` e i report contengono caratteri non ASCII: senza, su Windows Python usa cp1252 e la scrittura fallisce o cambia i byte.
+Gli script di `ml/` aprono i file di testo con `encoding="utf-8"`. `PYTHONUTF8=1` resta consigliato: vale anche per l'output a terminale e per gli script fuori da `ml/`.
 
 Verifica, dalla radice del repo (con il Python dell'ambiente ml):
 
@@ -93,8 +115,6 @@ Non verificato su Windows: gli script con `multiprocessing` (`quantify_v2*.py`, 
 
 ## Da fare
 
-- `orin/` dipende da `blackwell/train_gbdt.py` (`PARAMS`, `SEED`, `N_FOLDS`, `EARLY_STOP`, `cross_val`, `fit_rounds`, `metrics`, `fmt_cm`, `shap_importance`) e da `blackwell/build_dataset.py` (`CUDA_ERRORS`, `XIDS`).
-- Il primo candidato è estrarre una libreria generale `ml/gbdt.py` dalle funzioni di `train_gbdt.py`.
 - Altri script misti, da valutare dopo:
   - `quantify.py` e `quantify_v2.py`: stimatori generali, ma con input Blackwell fissi;
   - `split_comparison.py`.
