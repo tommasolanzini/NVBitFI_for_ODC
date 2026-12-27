@@ -42,12 +42,13 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, ML)  # labels
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import labels  # noqa: E402
+import paths as P  # noqa: E402
 import xid_features as xf  # noqa: E402
 import build_dataset as v1  # noqa: E402
 import liveness_report as lr  # noqa: E402
 
-PILOT = os.path.join(ROOT, "logs/pilot-v2-2026-11-25")
-OUT = os.path.join(ML, "data/stage1_v2.parquet")
+PILOT = P.logs("pilot-v2-2026-11-25")
+OUT = P.data("stage1_v2.parquet")
 V2 = ["gemm_smem", "gemm_tc", "cnn_v2", "attention", "spmv", "stencil2d", "reduce"]
 SDC, MASKED = (16, 17, 18), (1, 2, 3)
 SITE_LINE = 128
@@ -330,7 +331,7 @@ def main():
 		oc = outcome_class(r["outcome"])
 		outcomes[(inj, oc)] = outcomes.get((inj, oc), 0) + 1
 		alloc = None
-		for p in (rd + "/alloc.json", "%s/test-apps/%s/golden_alloc.json" % (ROOT, app)):
+		for p in (rd + "/alloc.json", P.apps_data(app, "golden_alloc.json")):
 			if os.path.isfile(p):
 				alloc = json.load(open(p))
 				break
@@ -382,7 +383,7 @@ def main():
 		df[c] = df[c].astype(str)
 	df.to_parquet(dest, index=False)
 	feats = [c for c in df.columns if c.startswith("f_")]
-	json.dump({"source": [os.path.relpath(x, ROOT) for x in roots], "rows": len(df), "all_runs": len(allruns), "features": feats,
+	json.dump({"source": [P.rel(x) for x in roots], "rows": len(df), "all_runs": len(allruns), "features": feats,
 		"v2_features": [c for c in feats if c.startswith("f_v2_")], "workload_features": [c for c in df.columns if c.startswith("fw_")],
 		"problems": problems, "unmapped": {"|".join(map(str, k)): v for k, v in unmapped.items()},
 		"outcomes": {"%s|%s" % k: v for k, v in outcomes.items()}}, open(dest.replace(".parquet", ".json"), "w"), indent=1)

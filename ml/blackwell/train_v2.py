@@ -22,7 +22,7 @@ ML = os.path.dirname(HERE)  # ml/
 sys.path.insert(0, HERE)
 import train_gbdt as T  # noqa: E402
 
-DATA = os.environ.get("STAGE1_V2", os.path.join(ML, "data/stage1_v2.parquet"))
+DATA = os.environ.get("STAGE1_V2", T.P.data("stage1_v2.parquet"))
 TAG = os.environ.get("V2_TAG", "") # suffix of the outputs, e.g. "-full" for the full campaign
 MIN_ROWS = 10 # a class enters training with at least this many visible rows and 2 sites
 OOF_VARIANTS = ("A+xid", "A+xid+v2", "A+xid+v2+cd")

@@ -15,13 +15,15 @@
 # block (low 23 bits = end of the known buffers rounded up to 4 MiB) is a sequential access
 # running off the mapping, not a bit flip of a pointer: f_xid31_end_of_block, and no k.
 
-import glob, json, os, re
+import glob, json, os, re, sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))  # repo root (this file is in ml/blackwell/)
-FINAL = os.path.join(ROOT, "logs/final-2026-11-05")
-V1 = os.path.join(ROOT, "logs/final-v1-2026-11-03-gemm")
+sys.path.insert(0, os.path.dirname(HERE))  # ml/: paths
+import paths as P  # noqa: E402
+FINAL = P.logs("final-2026-11-05")
+V1 = P.logs("final-v1-2026-11-03-gemm")
 
 LOW = 23
 LOW_MASK = (1 << LOW) - 1

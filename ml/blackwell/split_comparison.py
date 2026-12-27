@@ -103,7 +103,7 @@ def load_v1():
 def load_v2():
 	import build_dataset_v2 as B2
 	import quantify_v2_pilot as QP
-	data = os.environ.get("STAGE1_V2", os.path.join(ML, "data/stage1_v2.parquet"))
+	data = os.environ.get("STAGE1_V2", T.P.data("stage1_v2.parquet"))
 	full = pd.read_parquet(data)
 	cnt, sites = full.label.value_counts(), full.groupby("label").meta_site.nunique()
 	keep = [c for c in cnt.index if cnt[c] >= 10 and sites[c] >= 2]  # as ml/blackwell/train_v2.py

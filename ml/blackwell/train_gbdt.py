@@ -21,8 +21,10 @@ from sklearn.model_selection import StratifiedGroupKFold
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ML = os.path.dirname(HERE)  # ml/
-DATA = os.path.join(ML, "data/stage1_v0.parquet")
-REPORTS = os.path.join(HERE, "reports")
+sys.path.insert(0, ML)  # paths
+import paths as P  # noqa: E402
+DATA = P.data("stage1_v0.parquet")
+REPORTS = P.REPORTS
 SEED = 0
 N_FOLDS = 5
 INNER_FOLDS = 6  # one sixth of each training fold, grouped by site, for early stopping

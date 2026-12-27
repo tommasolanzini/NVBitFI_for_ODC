@@ -27,8 +27,10 @@ import matplotlib.pyplot as plt  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 ML = os.path.dirname(HERE)  # ml/
 ROOT = os.path.dirname(ML)
-REP = os.path.join(HERE, "reports")
-DATA = os.path.join(ML, "data")
+sys.path.insert(0, ML)  # paths
+import paths as P  # noqa: E402
+REP = P.REPORTS
+DATA = P.DATA
 
 # ---- sources (fixed: the thesis cites these runs)
 XID_JSON = "xid-features-2026-11-25-eob.json"  # v1 A+xid, reference variant from 2026-11-25
@@ -176,7 +178,7 @@ def shap_v1_within(out, refit):
 	print("refit v1 %s: %d rows, %d features, %d rounds" % (VARIANT, len(tr), len(fs), rounds), flush=True)
 	m = T.fit_rounds(tr[fs], y, len(classes), rounds)
 	rng = np.random.default_rng(T.SEED)
-	res = {"data": os.path.relpath(T.DATA, ROOT), "variant": VARIANT, "rounds": rounds, "classes": classes,
+	res = {"data": P.rel(T.DATA), "variant": VARIANT, "rounds": rounds, "classes": classes,
 		"shap_rows": T.SHAP_ROWS, "seed": T.SEED, "subsets": {}}
 	for name, mask in (("sdc", tr.f_out_sdc == 1), ("crash", tr.f_out_sdc == 0)):
 		sub = tr[mask.to_numpy()].reset_index(drop=True)
@@ -379,7 +381,7 @@ def readme(out, info):
 Generated on {datetime.date.today().isoformat()} by
 
 ```
-~/thesis/venv-ml/bin/python ml/blackwell/thesis_figures.py {os.path.relpath(out, ROOT)}
+~/thesis/venv-ml/bin/python ml/blackwell/thesis_figures.py {P.rel(out)}
 ```
 
 CPU only, from the reports in `ml/blackwell/reports/` and the datasets in `ml/data/`; no campaign and
@@ -497,7 +499,7 @@ per campaign, 200 campaigns per configuration, support = classes with >= 20 rows
 def main():
 	args = [a for a in sys.argv[1:] if not a.startswith("--")]
 	refit = "--refit-shap" in sys.argv
-	out = os.path.abspath(args[0]) if args else os.path.join(ROOT, "thesis_out")
+	out = os.path.abspath(args[0]) if args else P.THESIS_OUT
 	os.makedirs(out, exist_ok=True)
 	o, X, classes = v1_rows()
 	check_against_report(o, X, classes)

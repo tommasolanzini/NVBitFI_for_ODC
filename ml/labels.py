@@ -18,7 +18,10 @@ import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-RUNS = os.path.join(ROOT, "logs/final-2026-11-05/dataset/runs.csv")
+if HERE not in sys.path:
+	sys.path.insert(0, HERE)  # paths, also when imported from scripts/
+import paths as P  # noqa: E402
+RUNS = P.logs("final-2026-11-05", "dataset", "runs.csv")
 
 with open(os.path.join(HERE, "label_map.yaml")) as f:
 	MAP = yaml.safe_load(f)

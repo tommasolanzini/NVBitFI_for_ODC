@@ -28,13 +28,14 @@ ROOT = os.path.dirname(ML)
 sys.path.insert(0, HERE)
 sys.path.insert(0, ML)  # labels
 import labels  # noqa: E402
+import paths as P  # noqa: E402
 import xid_features  # noqa: E402
 
-RUNS = os.path.join(ROOT, "logs/final-2026-11-05/dataset/runs.csv")
-OUT = os.path.join(ML, "data/stage1_v0.parquet")
-V1 = os.path.join(ROOT, "logs/final-v1-2026-11-03-gemm")
-FINAL = os.path.join(ROOT, "logs/final-2026-11-05")
-APPS = os.path.join(ROOT, "test-apps")
+RUNS = P.logs("final-2026-11-05", "dataset", "runs.csv")
+OUT = P.data("stage1_v0.parquet")
+V1 = P.logs("final-v1-2026-11-03-gemm")
+FINAL = P.logs("final-2026-11-05")
+APPS = P.APPS_DATA  # golden outputs of the workloads (git-ignored)
 
 WORKLOADS = ["gemm", "cnn", "ptr_chase", "shm_stencil", "sfu_math"]
 # Output files per base workload, in launch order. All are fp32, row-major.
@@ -321,7 +322,7 @@ def main():
 	df.to_parquet(dest, index=False)
 	feats = [c for c in df.columns if c.startswith("f_")]
 	wl = [c for c in df.columns if c.startswith("fw_")]
-	json.dump({"source": os.path.relpath(src, ROOT), "rows": len(df), "features": feats, "workload_features": wl,
+	json.dump({"source": P.rel(src), "rows": len(df), "features": feats, "workload_features": wl,
 		"xid_detail_features": xid_features.FEATURES,
 		"meta": [c for c in df.columns if c.startswith("meta_")], "problems": problems,
 		"unmapped": {"|".join(k): v for k, v in unmapped.items()}},

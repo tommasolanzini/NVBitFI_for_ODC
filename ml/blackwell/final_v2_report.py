@@ -20,8 +20,10 @@ import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ML = os.path.dirname(HERE)  # ml/
-REP = os.path.join(HERE, "reports")
-DATA = os.path.join(ML, "data")
+sys.path.insert(0, ML)  # paths
+import paths as P  # noqa: E402
+REP = P.REPORTS
+DATA = P.DATA
 INTERIM = "2026-11-30"
 CFG = "site|physical|sites"
 METHODS = ("PACC", "EM")
@@ -436,7 +438,7 @@ def main():
 	md.append("## Reproduce\n\n```\nscripts/v2_final.sh 150      # STEPS=\"data train shap quant v1 report\", DATE=%s\n```\n"
 		"Logs in `logs/final-v2-%s/`, JSON in `ml/blackwell/reports/{train-v2,quantify-v2-pilot}-{pre,final}-*-%s.json`, "
 		"`quantify-v2-final-v1-cal150-%s.json`, tables of this report in `final-v2-%s.json`.\n" % (date, date, date, date, date))
-	out = os.path.join(REP, "final-v2-%s.md" % date)
+	out = os.path.join(P.REPORTS_MD, "final-v2-%s.md" % date)
 	old = open(out).read() if os.path.isfile(out) else ""
 	text = "\n".join(md)
 	if "<!-- FINDINGS -->" not in old and "## Findings" in old: # keep the findings written by hand

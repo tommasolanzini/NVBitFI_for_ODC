@@ -42,9 +42,10 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import quantify as Q  # noqa: E402
 import quantify_v2 as Q2  # noqa: E402
 import liveness_report as lr  # noqa: E402
+import paths as P  # noqa: E402
 
-PILOT = os.environ.get("V2_ROOT", os.path.join(ROOT, "logs/pilot-v2-2026-11-25"))
-STAGE1 = os.environ.get("STAGE1_V2", os.path.join(ML, "data/stage1_v2.parquet"))
+PILOT = os.environ.get("V2_ROOT", P.logs("pilot-v2-2026-11-25"))
+STAGE1 = os.environ.get("STAGE1_V2", P.data("stage1_v2.parquet"))
 APPS = ["gemm_smem", "gemm_tc", "cnn_v2", "attention", "spmv", "stencil2d", "reduce"]
 GPR_CLASSES = ["fp32", "fp64", "fp16", "tc", "sfu", "int", "move", "ld_data", "ld_const"]
 MAX_WARPS = 48
@@ -72,7 +73,7 @@ def physical_v2(root, allruns):
 			pr += wi * occ * o["PR"]["share_cycles_all"]
 			ur += wi * occ * o["UR"]["share_cycles_used"]
 			up += wi * occ * o["UP"]["share_cycles_all"]
-		alloc = json.load(open("%s/test-apps/%s/golden_alloc.json" % (ROOT, app)))
+		alloc = json.load(open(P.apps_data(app, "golden_alloc.json")))
 		e = {"GPR": Q.N_SM * Q.GPR_BITS * gpr, "PR": Q.N_SM * Q.PR_BITS * pr, "UR": Q.N_SM * Q.UR_BITS * Q.UR_USED * ur,
 			"UP": Q.N_SM * Q.UP_BITS * up, "global": 8.0 * sum(b["bytes"] + 2 * alloc["canary"] for b in alloc["buffers"])}
 		spath = "%s/profiles/mem-%s/exposure-shared.json" % (root, app)

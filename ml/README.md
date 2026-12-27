@@ -19,6 +19,7 @@ Uno script è generale se non dipende dal formato dei dati di una GPU (Xid o nvg
 ## Script
 
 Generali (`ml/`):
+- `paths.py`: radici dei dati (`DATA`, `REPORTS`, `LOGS`, `APPS_DATA`, `THESIS_OUT`, `REPORTS_MD`), spostabili con `THESIS_DATA`; `python ml/paths.py` le stampa e dice se esistono. Vedi [Dati fuori dal repo](#dati-fuori-dal-repo-thesis_data-windows).
 - `labels.py`: applica `label_map.yaml` (classe dall'opcode o dal gruppo); `python3 ml/labels.py [runs.csv]` stampa i conteggi per classe. Importato anche da `scripts/v2_lists.py` e `scripts/v2_sass_census.py`.
 - `label_map.yaml`: definizione delle classi, regole, selezione e split.
 
@@ -51,7 +52,44 @@ scripts/v2_final.sh            # driver completo del v2 (dataset, training, SHAP
 python ml/orin/orin_blackbox_prelim.py --date AAAA-MM-GG [--data DIR] [--cache DIR] [--force]
 ```
 
-Ogni script mette in `sys.path` la propria cartella e `ml/`, per importare `labels`. `ml/orin/orin_blackbox_prelim.py` aggiunge anche `ml/blackwell/`. I percorsi dei dati usano `ml/data/`, quelli dei report `<cartella dello script>/reports/`.
+Ogni script mette in `sys.path` la propria cartella e `ml/`, per importare `labels` e `paths`. `ml/orin/orin_blackbox_prelim.py` aggiunge anche `ml/blackwell/`. I percorsi dei dati vengono da `ml/paths.py`: senza `THESIS_DATA` sono `ml/data/`, `ml/blackwell/reports/`, `logs/`, `test-apps/` e `thesis_out/` del repo, come prima. I report markdown tracciati (`*.md` scritti da `render_report.py`, `final_v2_report.py`, `groups_injector_v2.py`) vanno sempre in `ml/blackwell/reports/` del repo (`REPORTS_MD`), anche con `THESIS_DATA`, così `git diff` li controlla. `ml/orin/` non usa ancora `paths.py`.
+
+## Dati fuori dal repo (THESIS_DATA, Windows)
+
+Con `THESIS_DATA=<dir>` le radici dei dati diventano `<dir>/ml/data`, `<dir>/ml/blackwell/reports`, `<dir>/logs`, `<dir>/test-apps` (solo `golden_alloc.json`) e `<dir>/thesis_out`: stessa struttura relativa del repo. Serve per tenere i dati fuori da OneDrive sul PC Windows; il repo può stare dove si vuole.
+
+L'archivio `blackwell-data-<data>.tar.gz` (creato sull'Ubuntu in `~/thesis/export/`) ha già questa struttura, più `MANIFEST.txt` (file, byte, sha256). Contiene solo gli input degli script CPU (`train_v2`, `shap_v2_within`, `quantify`, `quantify_v2`, `quantify_v2_pilot`, `final_v2_report`, `render_report`, `groups_injector_v2`, `thesis_figures`), non i log grezzi delle campagne: `build_dataset*.py`, `train_gbdt.py`, `train_xid.py` e `split_comparison.py` restano sull'Ubuntu.
+
+Su Windows (PowerShell), una volta:
+
+```powershell
+$D = "$env:USERPROFILE\thesis-data\blackwell"      # fuori da OneDrive
+New-Item -ItemType Directory -Force $D | Out-Null
+tar -xzf blackwell-data-AAAA-MM-GG.tar.gz -C $D      # tar.exe di Windows 10+
+[Environment]::SetEnvironmentVariable("THESIS_DATA", $D, "User")   # permanente (nuove shell)
+[Environment]::SetEnvironmentVariable("PYTHONUTF8", "1", "User")
+$env:THESIS_DATA = $D; $env:PYTHONUTF8 = "1"          # anche nella shell aperta
+```
+
+`PYTHONUTF8=1` serve perché gli script aprono i file senza `encoding` e i report contengono caratteri non ASCII: senza, su Windows Python usa cp1252 e la scrittura fallisce o cambia i byte.
+
+Verifica, dalla radice del repo (con il Python dell'ambiente ml):
+
+```powershell
+python ml/paths.py                                   # tutte le radici "ok" tranne al più THESIS_OUT
+python ml/blackwell/render_report.py 2026-11-24
+python ml/blackwell/final_v2_report.py 2026-12-03
+python ml/blackwell/groups_injector_v2.py --reuse-quant   # senza --reuse-quant rifà la quantificazione (lunga)
+git diff --ignore-cr-at-eol --stat ml/blackwell/reports/  # deve essere vuoto
+```
+
+Python su Windows scrive `\r\n`: `--ignore-cr-at-eol` (o `core.autocrlf=true`) evita che ogni riga risulti cambiata. Per controllare i file estratti contro il manifest:
+
+```powershell
+Get-Content $D\MANIFEST.txt | Select-Object -Skip 2 | ForEach-Object { $h, $n, $p = $_ -split '\s+', 3; if ((Get-FileHash -Algorithm SHA256 (Join-Path $D $p)).Hash.ToLower() -ne $h) { "BAD $p" } }
+```
+
+Non verificato su Windows: gli script con `multiprocessing` (`quantify_v2*.py`, `groups_injector_v2.py` senza `--reuse-quant`, `split_comparison.py`) sono stati scritti e provati solo con il fork di Linux.
 
 ## Da fare
 

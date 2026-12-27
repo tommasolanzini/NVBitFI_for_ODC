@@ -32,10 +32,11 @@ ROOT = os.path.dirname(ML)
 sys.path.insert(0, HERE)
 sys.path.insert(0, ML)  # labels
 import labels as L  # noqa: E402
+import paths as P  # noqa: E402
 
-REPORTS = os.path.join(HERE, "reports")
-OOF = os.path.join(REPORTS, "oof_Axid.parquet")
-COV = os.path.join(ROOT, "logs/final-2026-11-05/coverage_inputs.json")
+REPORTS = P.REPORTS
+OOF = P.reports("oof_Axid.parquet")
+COV = P.logs("final-2026-11-05", "coverage_inputs.json")
 
 APPS = ["gemm", "cnn", "ptr_chase", "shm_stencil", "sfu_math"]
 OUTCOMES = {"sdc": 1, "crash": 0}

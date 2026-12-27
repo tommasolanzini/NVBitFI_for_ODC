@@ -28,7 +28,9 @@
 #    --reuse-quant: take part 2 from the existing groups-injector-v2.json (report only).
 
 import os, sys
-for k, v in {"STAGE1_V2": "ml/data/stage1_v2_final.parquet", "V2_TAG": "-final", "QV2_WEIGHTS": "site",
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # ml/: paths
+import paths as P  # noqa: E402
+for k, v in {"STAGE1_V2": P.data("stage1_v2_final.parquet"), "V2_TAG": "-final", "QV2_WEIGHTS": "site",
 		"QV2_CAL_CAP": "150", "OMP_NUM_THREADS": "1"}.items():
 	os.environ[k] = v # the settings of scripts/v2_final.sh for the final quantification
 
@@ -46,8 +48,8 @@ import quantify as Q  # noqa: E402
 import quantify_v2 as Q2  # noqa: E402
 import quantify_v2_pilot as QP  # noqa: E402
 
-REP = os.path.join(HERE, "reports")
-OOF = os.path.join(REP, "oof_v2-final_A_xid_v2.parquet")
+REP = P.REPORTS
+OOF = P.reports("oof_v2-final_A_xid_v2.parquet")
 REF_JSON = "quantify-v2-pilot-final-A_xid_v2-2026-12-03.json" # the final report's quantification
 CFG = "site|physical|sites"
 OUT = "groups-injector-v2"
@@ -239,7 +241,7 @@ def report(J):
 		"the v2 final dataset (pilot + full campaign + register top-up), variant A+xid+v2, site split "
 		"(StratifiedGroupKFold by site, `ml/blackwell/train_v2.py`): `%s`, %d visible rows. Per event, the probability of a group is the "
 		"sum of the probabilities of its fine classes; the predicted group is the argmax of those sums. SDC rows "
-		"(`f_out_sdc = 1`) and crash + timeout rows separately.\n" % (os.path.relpath(OOF, ROOT), J["rows"]))
+		"(`f_out_sdc = 1`) and crash + timeout rows separately.\n" % (P.rel(OOF), J["rows"]))
 	md.append("Groupings:\n")
 	for name, g in (("INJECTOR", INJECTOR), ("MITIGATION (`GROUPS`)", MIT), ("MITIGATION crash (`GROUPS_CRASH`)", MIT_CRASH)):
 		md.append("- **%s**: %s" % (name, "; ".join("%s = {%s}" % (k, ", ".join(v)) for k, v in g.items())))
@@ -319,7 +321,7 @@ def report(J):
 def main():
 	o = pd.read_parquet(OOF)
 	classes = [c[2:] for c in o.columns if c.startswith("p_")]
-	J = {"source": os.path.relpath(OOF, ROOT), "variant": "A+xid+v2", "split": "site (StratifiedGroupKFold, train_v2.py)",
+	J = {"source": P.rel(OOF), "variant": "A+xid+v2", "split": "site (StratifiedGroupKFold, train_v2.py)",
 		"rows": len(o), "classes": classes, "groupings": {"injector": INJECTOR, "mitigation": MIT, "mitigation_crash": MIT_CRASH}}
 	J["classification"] = {"injector": classify(o, INJECTOR), "mitigation": classify(o, MIT)}
 	J["classification"]["mitigation_crash"] = {"crash": classify(o, MIT_CRASH)["crash"]}
@@ -332,7 +334,7 @@ def main():
 		J["quant_raw"] = quantify()
 	J["quantification"] = quant_view(J["quant_raw"], json.load(open(os.path.join(REP, REF_JSON))))
 	json.dump(J, open(path, "w"), indent=1, default=float)
-	open(os.path.join(REP, OUT + ".md"), "w").write(report(J))
+	open(os.path.join(P.REPORTS_MD, OUT + ".md"), "w").write(report(J))
 	print("->", path, "check fine TV:", J["quantification"]["check_max_abs_diff_fine_tv"])
 
 
