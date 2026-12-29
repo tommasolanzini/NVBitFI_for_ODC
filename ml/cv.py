@@ -10,7 +10,7 @@
 #   model.predict_proba(X) -> array (rows, k)
 #   model.best_iteration                           optional, collected in CVResult.iters
 #
-# Models: ml/gbdt.py (LightGBM). Users: ml/blackwell/train_*.py, ml/orin/orin_blackbox_prelim.py.
+# Models: ml/gbdt.py (LightGBM), ml/mlp.py (PyTorch). Users: ml/blackwell/train_*.py, ml/orin/orin_blackbox_prelim.py.
 #
 #   r = cross_val(gbdt.GBDT, X, y, groups, k)      r.proba, r.fold, r.iters, r.models, r.splits
 #
@@ -19,6 +19,7 @@
 
 import collections, dataclasses
 import numpy as np
+from scipy.optimize import minimize_scalar
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
 from sklearn.model_selection import StratifiedGroupKFold
 
@@ -54,6 +55,20 @@ def inner_split(y, groups, n_splits=INNER_FOLDS, seed=SEED):
 	return next(iter(StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed).split(np.zeros(len(y)), y, groups)))
 
 
+def make_splits(y, groups, folds=None):
+	"""Split(fit, val, test) of every fold; folds: (train, test) pairs, default site_folds(y, groups)."""
+	out = []
+	for tr, te in site_folds(y, groups) if folds is None else folds:
+		a, b = inner_split(y[tr], groups[tr])
+		out.append(Split(tr[a], tr[b], te))
+	return out
+
+
+def restrict(splits, mask):
+	"""The same splits, only the rows of mask (a model for a subset of the rows, same folds)."""
+	return [Split(*(rows[mask[rows]] for rows in s)) for s in splits]
+
+
 # ---------------------------------------------------------------- training loop
 @dataclasses.dataclass
 class CVResult:
@@ -76,21 +91,20 @@ def fit_early_stop(model_factory, X, y, groups, k):
 	return fit_split(model_factory, X, y, k, *inner_split(y, groups))
 
 
-def cross_val(model_factory, X, y, groups, k, folds=None):
+def cross_val(model_factory, X, y, groups, k, folds=None, splits=None):
 	"""Out-of-fold probabilities of the models trained on each fold.
 	X: DataFrame; y: codes 0..k-1; groups: site of each row; folds: (train, test) pairs, default
-	site_folds(y, groups). The inner split of a fold is the same for every model."""
+	site_folds(y, groups). The inner split of a fold is the same for every model. splits: ready
+	made (make_splits, restrict), instead of folds."""
 	proba = np.full((len(X), k), np.nan)
 	fold = np.full(len(X), -1)
-	models, splits = [], []
-	for f, (tr, te) in enumerate(site_folds(y, groups) if folds is None else folds):
-		a, b = inner_split(y[tr], groups[tr])
-		s = Split(tr[a], tr[b], te)
+	models = []
+	splits = make_splits(y, groups, folds) if splits is None else splits
+	for f, s in enumerate(splits):
 		m = fit_split(model_factory, X, y, k, s.fit, s.val)
-		proba[te] = m.predict_proba(X.iloc[te])
-		fold[te] = f
+		proba[s.test] = m.predict_proba(X.iloc[s.test])
+		fold[s.test] = f
 		models.append(m)
-		splits.append(s)
 	return CVResult(proba, fold, [getattr(m, "best_iteration", None) for m in models], models, splits)
 
 
@@ -132,6 +146,40 @@ def fmt_cm(m, decimals=2):
 			cells.append("**%s**" % s if i == j else s)
 		L.append("| %s | %s | %d |" % (labels[i], " | ".join(cells), cm[i].sum()))
 	return "\n".join(L)
+
+
+# ---------------------------------------------------------------- calibration
+EPS = 1e-12
+
+
+def log_loss(P, y, w=None):
+	"""Mean cross-entropy of the rows, optionally weighted (mean of w * loss, as the training)."""
+	l = -np.log(np.maximum(P[np.arange(len(y)), y], EPS))
+	return float(l.mean() if w is None else (w * l).mean())
+
+
+def apply_temperature(P, T):
+	"""softmax(log P / T): T > 1 softens, T < 1 sharpens; the argmax does not change."""
+	z = np.log(np.maximum(P, EPS)) / T
+	z = np.exp(z - z.max(1, keepdims=True))
+	return z / z.sum(1, keepdims=True)
+
+
+def fit_temperature(P, y):
+	"""The single T that minimises the (unweighted) log-loss on the held-out rows (P, y)."""
+	r = minimize_scalar(lambda t: log_loss(apply_temperature(P, np.exp(t)), y), bounds=(-3, 3), method="bounded")
+	return float(np.exp(r.x))
+
+
+def ece(P, y, bins=15):
+	"""Expected calibration error of the top label, equal-width confidence bins."""
+	conf, hit = P.max(1), P.argmax(1) == y
+	return ece_from(conf, hit, bins)
+
+
+def ece_from(conf, hit, bins=15):
+	b = np.minimum((conf * bins).astype(int), bins - 1)
+	return float(np.abs(np.bincount(b, conf, bins) - np.bincount(b, hit, bins)).sum() / len(conf))
 
 
 # ---------------------------------------------------------------- site bootstrap

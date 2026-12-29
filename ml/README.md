@@ -6,7 +6,7 @@ Classificazione di stadio 1 (classe di manifestazione del guasto) e quantificazi
 
 ```
 ml/
-  labels.py, label_map.yaml, cv.py, gbdt.py, gpu_errors.py, paths.py   generali: usati per entrambe le GPU
+  labels.py, label_map.yaml, cv.py, gbdt.py, mlp.py, gpu_errors.py, paths.py   generali: usati per entrambe le GPU
   data/                       dataset parquet (ignorati da git), condivisi
   blackwell/                  solo dati Blackwell (sm_120): Xid, dataset v1/v2, campagne del portatile Ubuntu
     reports/
@@ -24,6 +24,7 @@ Generali (`ml/`):
 - `label_map.yaml`: definizione delle classi, regole, selezione e split.
 - `cv.py`: impalcatura della cross-validation, indipendente dal modello (vedi [Cross-validation](#cross-validation-cvpy)).
 - `gbdt.py`: il modello LightGBM per `cv.py` (`GBDT`, `PARAMS`, `EARLY_STOP`), più `fit_rounds` (numero di iterazioni fisso) e `shap_importance`.
+- `mlp.py`: la MLP per `cv.py` (PyTorch, CPU): `Preprocessor` (calcolato solo sulle righe di fit), architetture `ARCH` A e B, media di 5 seed; `embed` restituisce gli embedding, `state`/`from_state` salvano e ricostruiscono il modello.
 - `gpu_errors.py`: nomi degli errori CUDA e degli Xid usati come feature su entrambe le GPU (`CUDA_ERRORS`, `XIDS`).
 
 Blackwell (`ml/blackwell/`):
@@ -40,6 +41,8 @@ Blackwell (`ml/blackwell/`):
 - `split_comparison.py`: confronto tra split per sito e per run, v1 o v2.
 - `render_report.py`: tabelle del report baseline da `reports/baseline-<data>.json`.
 - `final_v2_report.py`: report finale v2 (`reports/final-v2-<data>.md`).
+- `train_mlp_v2.py`: MLP contro GBDT sul v2 finale, modello unico o separato per SDC e crash, con calibrazione e quantificazione: `python ml/blackwell/train_mlp_v2.py [all|estimate|train|quant|report] [data]`. Salva ogni configurazione appena finita e salta quelle già fatte; una quantificazione richiede circa 20-30 minuti con 16 processi.
+- `mlp_v2_report.py`: report di `train_mlp_v2.py` (`reports/mlp-v1-<data>.md`); il testo tra i segni `NOTE` è scritto a mano e viene conservato.
 
 Orin (`ml/orin/`):
 - `orin_blackbox_prelim.py`: analisi preliminare della scatola nera (S11) sui crash Orin, M0 contro M1, con il controllo di leakage; report in `orin/reports/orin-blackbox-prelim.{md,json}`, parquet nella cache `~/thesis-cache/orin`.
@@ -62,6 +65,8 @@ r.models, r.splits          # modelli e Split(fit, val, test) di ogni fold: val 
 ```
 
 Ci sono anche le metriche (`metrics`: macro-F1, accuracy, F1 per classe, confusione; `fast_scores` per il bootstrap) e il bootstrap per sito (`site_bootstrap`, `ci`): le differenze tra modelli sono appaiate se la funzione passata li valuta sugli stessi ricampionamenti. I modelli non vengono riaddestrati.
+
+Per confrontare modelli addestrati su sottoinsiemi con gli stessi fold: `make_splits` calcola gli split una volta, `restrict(splits, mask)` li limita ad alcune righe, `cross_val(..., splits=...)` li usa. Per la calibrazione: `fit_temperature` e `apply_temperature` (una temperatura, stimata sui siti tenuti da parte), `log_loss`, `ece`.
 
 ## Come si lancia
 
@@ -111,7 +116,7 @@ Python su Windows scrive `\r\n`: `--ignore-cr-at-eol` (o `core.autocrlf=true`) e
 Get-Content $D\MANIFEST.txt | Select-Object -Skip 2 | ForEach-Object { $h, $n, $p = $_ -split '\s+', 3; if ((Get-FileHash -Algorithm SHA256 (Join-Path $D $p)).Hash.ToLower() -ne $h) { "BAD $p" } }
 ```
 
-Non verificato su Windows: gli script con `multiprocessing` (`quantify_v2*.py`, `groups_injector_v2.py` senza `--reuse-quant`, `split_comparison.py`) sono stati scritti e provati solo con il fork di Linux.
+Multiprocessing su Windows: `quantify_v2_pilot.py` è verificato (EM differisce da Linux fino a 4.7e-4 di TV per cella, gli altri stimatori entro 1e-13), e così le funzioni di `groups_injector_v2.py` usate da `train_mlp_v2.py`. Non verificati: `quantify_v2.py` lanciato da solo, `groups_injector_v2.py` senza `--reuse-quant`, `split_comparison.py`.
 
 ## Da fare
 
